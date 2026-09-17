@@ -1,0 +1,24 @@
+{
+    "name": "ESP32 LVGL Development",
+
+    "build": {
+        "dockerfile": "Dockerfile"
+    },
+
+    "remoteUser": "vscode",
+
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "platformio.platformio-ide",
+                "ms-vscode.cpptools"
+            ]
+        }
+    },
+
+    "mounts": [
+        "source=platformio-cache,target=/home/vscode/.platformio,type=volume"
+    ],
+
+    "postCreateCommand": "pio --version && gcc --version && pkg-config --modversion sdl2"
+}
