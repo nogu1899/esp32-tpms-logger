@@ -6,19 +6,35 @@
     },
 
     "remoteUser": "vscode",
+    "updateRemoteUserUID": true,
+
+    "containerEnv": {
+        "DISPLAY": "${localEnv:DISPLAY}",
+        "SDL_VIDEODRIVER": "x11"
+    },
+
+    "remoteEnv": {
+        "PATH": "/home/vscode/.platformio/penv/bin:${containerEnv:PATH}"
+    },
+
+    "mounts": [
+        "source=/tmp/.X11-unix,target=/tmp/.X11-unix,type=bind"
+    ],
 
     "customizations": {
         "vscode": {
             "extensions": [
                 "platformio.platformio-ide",
                 "ms-vscode.cpptools"
-            ]
+            ],
+            "settings": {
+                "platformio-ide.useBuiltinPIOCore": true,
+                "platformio-ide.useBuiltinPython": true,
+                "platformio-ide.disablePIOHomeStartup": true,
+                "platformio-ide.pioHomeServerHttpHost": "0.0.0.0"
+            }
         }
     },
 
-    "mounts": [
-        "source=platformio-cache,target=/home/vscode/.platformio,type=volume"
-    ],
-
-    "postCreateCommand": "pio --version && gcc --version && pkg-config --modversion sdl2"
+    "postCreateCommand": "python3 --version && gcc --version | head -n 1 && pkg-config --modversion sdl2 && gh --version"
 }
