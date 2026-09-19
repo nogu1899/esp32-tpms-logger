@@ -7,26 +7,36 @@
 #include "TCA9554.h"
 #include "TouchDrvFT6X36.hpp"
 
+// SquareLine UI
+extern "C" {
+#include "../shared/ui/ui.h"
+}
+
 
 // ==================================================
 // Waveshare ESP32-S3-Touch-LCD-3.5
 // ==================================================
 
-#define GFX_BL      6
+// 物理LCDは縦 320 x 480
+#define LCD_PHYS_WIDTH   320
+#define LCD_PHYS_HEIGHT  480
 
-#define SPI_MISO    2
-#define SPI_MOSI    1
-#define SPI_SCLK    5
+// アプリでは横 480 x 320 として使用
+#define SCREEN_WIDTH     480
+#define SCREEN_HEIGHT    320
 
-#define LCD_CS     -1
-#define LCD_DC      3
-#define LCD_RST    -1
+#define GFX_BL           6
 
-#define LCD_WIDTH   320
-#define LCD_HEIGHT  480
+#define SPI_MISO         2
+#define SPI_MOSI         1
+#define SPI_SCLK         5
 
-#define I2C_SDA     8
-#define I2C_SCL     7
+#define LCD_CS          -1
+#define LCD_DC           3
+#define LCD_RST         -1
+
+#define I2C_SDA          8
+#define I2C_SCL          7
 
 
 // ==================================================
@@ -60,8 +70,8 @@ Arduino_GFX *gfx = new Arduino_ST7796(
     LCD_RST,
     0,
     true,
-    LCD_WIDTH,
-    LCD_HEIGHT
+    LCD_PHYS_WIDTH,
+    LCD_PHYS_HEIGHT
 );
 
 
@@ -69,11 +79,8 @@ Arduino_GFX *gfx = new Arduino_ST7796(
 // LVGL
 // ==================================================
 
-// 40ライン分の描画バッファ
-static uint16_t draw_buf[LCD_WIDTH * 40];
-
-// ボタン内のラベル
-static lv_obj_t *buttonLabel = nullptr;
+// 横画面480pixel × 40ライン分
+static uint16_t draw_buf[SCREEN_WIDTH * 40];
 
 
 // ==================================================
@@ -82,8 +89,7 @@ static lv_obj_t *buttonLabel = nullptr;
 
 void lcd_reset()
 {
-    // LCD RESETはESP32直結ではなく
-    // TCA9554のPort 1経由
+    // LCD RESETはTCA9554 Port 1経由
 
     TCA.write1(1, 1);
     delay(10);
@@ -136,32 +142,66 @@ void touch_read_cb(
 
     if (touch.getPoint(x, y, 1)) {
 
-        data->state = LV_INDEV_STATE_PRESSED;
+        // ------------------------------------------
+        // Touch ICから取得される座標
+        //
+        //   raw X : 0 ～ 319
+        //   raw Y : 0 ～ 479
+        //
+        // LCDを90度回転しているので、
+        // LVGLの480 x 320座標へ変換
+        // ------------------------------------------
 
-        data->point.x = x[0];
-        data->point.y = y[0];
+        int16_t raw_x = x[0];
+        int16_t raw_y = y[0];
+
+        int16_t screen_x = raw_y;
+        int16_t screen_y =
+            (LCD_PHYS_WIDTH - 1) - raw_x;
+
+        // 念のため範囲チェック
+        if (screen_x < 0)
+            screen_x = 0;
+
+        if (screen_x >= SCREEN_WIDTH)
+            screen_x = SCREEN_WIDTH - 1;
+
+        if (screen_y < 0)
+            screen_y = 0;
+
+        if (screen_y >= SCREEN_HEIGHT)
+            screen_y = SCREEN_HEIGHT - 1;
+
+
+        data->state =
+            LV_INDEV_STATE_PRESSED;
+
+        data->point.x =
+            screen_x;
+
+        data->point.y =
+            screen_y;
 
     } else {
 
-        data->state = LV_INDEV_STATE_RELEASED;
+        data->state =
+            LV_INDEV_STATE_RELEASED;
     }
 }
 
 
 // ==================================================
-// Button event
+// SquareLine Button Test
 // ==================================================
 
-void button_event_cb(lv_event_t *e)
+void sync_button_event_cb(lv_event_t *e)
 {
     if (lv_event_get_code(e) == LV_EVENT_CLICKED) {
 
         lv_label_set_text(
-            buttonLabel,
-            "TOUCH OK!"
+            ui_uiLabelStatus,
+            "Touch OK!"
         );
-
-        lv_obj_center(buttonLabel);
     }
 }
 
@@ -217,6 +257,11 @@ void setup()
 
     gfx->begin();
 
+    // ★ ここが今回の重要ポイント
+    // 320x480 のLCDを90度回転して
+    // 480x320として使用
+    gfx->setRotation(1);
+
     gfx->fillScreen(
         gfx->color565(0, 0, 0)
     );
@@ -238,7 +283,7 @@ void setup()
 
 
     // ==================================================
-    // LVGL init
+    // LVGL
     // ==================================================
 
     lv_init();
@@ -261,8 +306,8 @@ void setup()
 
     lv_display_t *display =
         lv_display_create(
-            LCD_WIDTH,
-            LCD_HEIGHT
+            SCREEN_WIDTH,
+            SCREEN_HEIGHT
         );
 
     lv_display_set_color_format(
@@ -303,87 +348,29 @@ void setup()
 
 
     // ==================================================
-    // Test UI
+    // SquareLine UI
     // ==================================================
 
-    // --------------------------------------------------
-    // タイトル
-    // --------------------------------------------------
+    ui_init();
 
-    lv_obj_t *label =
-        lv_label_create(
-            lv_screen_active()
-        );
+
+    // --------------------------------------------------
+    // 初期ステータス
+    // --------------------------------------------------
 
     lv_label_set_text(
-        label,
-        "ESP32 + LVGL OK!"
-    );
-
-    // 現在有効になっている14pxフォントを使用
-    lv_obj_set_style_text_font(
-        label,
-        &lv_font_montserrat_14,
-        0
-    );
-
-    lv_obj_align(
-        label,
-        LV_ALIGN_CENTER,
-        0,
-        -60
+        ui_uiLabelStatus,
+        "Ready"
     );
 
 
     // --------------------------------------------------
-    // TEST BUTTON
-    // --------------------------------------------------
-
-    lv_obj_t *button =
-        lv_button_create(
-            lv_screen_active()
-        );
-
-    lv_obj_set_size(
-        button,
-        180,
-        60
-    );
-
-    lv_obj_align(
-        button,
-        LV_ALIGN_CENTER,
-        0,
-        40
-    );
-
-
-    // --------------------------------------------------
-    // Button label
-    // --------------------------------------------------
-
-    buttonLabel =
-        lv_label_create(
-            button
-        );
-
-    lv_label_set_text(
-        buttonLabel,
-        "TEST BUTTON"
-    );
-
-    lv_obj_center(
-        buttonLabel
-    );
-
-
-    // --------------------------------------------------
-    // Button event
+    // SYNCボタン
     // --------------------------------------------------
 
     lv_obj_add_event_cb(
-        button,
-        button_event_cb,
+        ui_uiButtonSync,
+        sync_button_event_cb,
         LV_EVENT_CLICKED,
         nullptr
     );
