@@ -14,8 +14,10 @@ extern "C" {
 extern void ui_Screen1_screen_init(void);
 extern void ui_Screen1_screen_destroy(void);
 extern lv_obj_t * ui_Screen1;
-extern lv_obj_t * ui_Button1;
-extern lv_obj_t * ui_Object1;
+extern lv_obj_t * ui_uiButtonSync;
+extern lv_obj_t * ui_uiLabelTime;
+extern lv_obj_t * ui_uiLabelStatus;
+extern lv_obj_t * ui_Sync_RaceBox;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus

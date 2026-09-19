@@ -6,8 +6,10 @@
 #include "../ui.h"
 
 lv_obj_t * ui_Screen1 = NULL;
-lv_obj_t * ui_Button1 = NULL;
-lv_obj_t * ui_Object1 = NULL;
+lv_obj_t * ui_uiButtonSync = NULL;
+lv_obj_t * ui_uiLabelTime = NULL;
+lv_obj_t * ui_uiLabelStatus = NULL;
+lv_obj_t * ui_Sync_RaceBox = NULL;
 // event funtions
 
 // build funtions
@@ -17,20 +19,38 @@ void ui_Screen1_screen_init(void)
     ui_Screen1 = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_Screen1, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
 
-    ui_Button1 = lv_button_create(ui_Screen1);
-    lv_obj_set_width(ui_Button1, 100);
-    lv_obj_set_height(ui_Button1, 50);
-    lv_obj_set_x(ui_Button1, -130);
-    lv_obj_set_y(ui_Button1, -92);
-    lv_obj_set_align(ui_Button1, LV_ALIGN_CENTER);
-    lv_obj_add_flag(ui_Button1, LV_OBJ_FLAG_SCROLL_ON_FOCUS);     /// Flags
-    lv_obj_remove_flag(ui_Button1, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    ui_uiButtonSync = lv_button_create(ui_Screen1);
+    lv_obj_set_width(ui_uiButtonSync, 159);
+    lv_obj_set_height(ui_uiButtonSync, 50);
+    lv_obj_set_x(ui_uiButtonSync, -157);
+    lv_obj_set_y(ui_uiButtonSync, -76);
+    lv_obj_set_align(ui_uiButtonSync, LV_ALIGN_CENTER);
+    lv_obj_add_flag(ui_uiButtonSync, LV_OBJ_FLAG_SCROLL_ON_FOCUS);     /// Flags
+    lv_obj_remove_flag(ui_uiButtonSync, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
 
-    ui_Object1 = lv_calendar_create(ui_Screen1);
-    lv_obj_t * ui_Object1_header = lv_calendar_add_header_arrow(ui_Object1);
-    lv_obj_set_x(ui_Object1, 90);
-    lv_obj_set_y(ui_Object1, -13);
-    lv_obj_set_align(ui_Object1, LV_ALIGN_CENTER);
+    ui_uiLabelTime = lv_label_create(ui_Screen1);
+    lv_obj_set_width(ui_uiLabelTime, lv_pct(20));
+    lv_obj_set_height(ui_uiLabelTime, lv_pct(10));
+    lv_obj_set_x(ui_uiLabelTime, -8);
+    lv_obj_set_y(ui_uiLabelTime, -72);
+    lv_obj_set_align(ui_uiLabelTime, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelTime, "text");
+
+    ui_uiLabelStatus = lv_label_create(ui_Screen1);
+    lv_obj_set_width(ui_uiLabelStatus, lv_pct(20));
+    lv_obj_set_height(ui_uiLabelStatus, lv_pct(10));
+    lv_obj_set_x(ui_uiLabelStatus, -8);
+    lv_obj_set_y(ui_uiLabelStatus, -14);
+    lv_obj_set_align(ui_uiLabelStatus, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelStatus, "text");
+
+    ui_Sync_RaceBox = lv_label_create(ui_Screen1);
+    lv_obj_set_width(ui_Sync_RaceBox, LV_SIZE_CONTENT);   /// 1
+    lv_obj_set_height(ui_Sync_RaceBox, LV_SIZE_CONTENT);    /// 1
+    lv_obj_set_x(ui_Sync_RaceBox, -166);
+    lv_obj_set_y(ui_Sync_RaceBox, -78);
+    lv_obj_set_align(ui_Sync_RaceBox, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_Sync_RaceBox, "Sync RaceBox");
 
 }
 
@@ -40,7 +60,9 @@ void ui_Screen1_screen_destroy(void)
 
     // NULL screen variables
     ui_Screen1 = NULL;
-    ui_Button1 = NULL;
-    ui_Object1 = NULL;
+    ui_uiButtonSync = NULL;
+    ui_uiLabelTime = NULL;
+    ui_uiLabelStatus = NULL;
+    ui_Sync_RaceBox = NULL;
 
 }
