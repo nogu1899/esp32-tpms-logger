@@ -1,0 +1,47 @@
+#pragma once
+
+#include <cstdint>
+
+// ==================================================
+// Waveshare ESP32-S3-Touch-LCD-3.5
+// ==================================================
+
+constexpr int LCD_PHYS_WIDTH  = 320;
+constexpr int LCD_PHYS_HEIGHT = 480;
+
+constexpr int SCREEN_WIDTH  = 480;
+constexpr int SCREEN_HEIGHT = 320;
+
+constexpr int GFX_BL = 6;
+
+constexpr int SPI_MISO = 2;
+constexpr int SPI_MOSI = 1;
+constexpr int SPI_SCLK = 5;
+
+constexpr int LCD_CS  = -1;
+constexpr int LCD_DC  = 3;
+constexpr int LCD_RST = -1;
+
+constexpr int I2C_SDA = 8;
+constexpr int I2C_SCL = 7;
+
+// ==================================================
+// RaceBox Micro
+// ==================================================
+
+constexpr char RACEBOX_NAME_PREFIX[] =
+    "RaceBox Micro ";
+
+constexpr char RACEBOX_SERVICE_UUID[] =
+    "00001101-0000-1000-8000-00805F9B34FB";
+
+constexpr char RACEBOX_TX_UUID[] =
+    "00001103-0000-1000-8000-00805F9B34FB";
+
+constexpr uint32_t BLE_SCAN_TIME_MS = 8000;
+
+// ==================================================
+// LVGL
+// ==================================================
+
+constexpr int LVGL_DRAW_BUFFER_LINES = 40;
