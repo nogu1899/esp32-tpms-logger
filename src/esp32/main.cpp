@@ -1,9 +1,7 @@
 #include <Arduino.h>
 #include <Wire.h>
 #include <time.h>
-
-#include <esp_system.h>
-#include <esp_heap_caps.h>
+#include <string>
 
 #include <Arduino_GFX_Library.h>
 #include <lvgl.h>
@@ -44,10 +42,12 @@ extern "C" {
 
 
 // ==================================================
-// Boot counter
+// RaceBox Micro
 // ==================================================
 
-RTC_DATA_ATTR uint32_t bootCount = 0;
+#define RACEBOX_NAME_PREFIX "RaceBox Micro "
+
+static constexpr uint32_t BLE_SCAN_TIME_MS = 8000;
 
 
 // ==================================================
@@ -87,17 +87,14 @@ Arduino_GFX *gfx = new Arduino_ST7796(
 // LVGL
 // ==================================================
 //
-// ★ 重要
+// ★ 非常に重要
 //
-// LVGL 9.5 が要求する4バイト境界へ
-// C++ alignas() で明示的に配置する。
-//
-// 480 x 40 x RGB565(2 bytes)
-// = 38,400 bytes
+// NimBLE追加によって静的変数の配置が変わっても
+// LVGL描画バッファが必ず必要な境界に配置されるようにする。
 //
 // ==================================================
 
-alignas(4)
+alignas(LV_DRAW_BUF_ALIGN)
 static uint8_t draw_buf[
     SCREEN_WIDTH * 40 * 2
 ];
@@ -113,45 +110,24 @@ uint32_t lastRtcUpdate = 0;
 
 
 // ==================================================
-// Reset reason
+// BLE
 // ==================================================
 
-const char *resetReasonText(
-    esp_reset_reason_t reason)
-{
-    switch (reason) {
+NimBLEScan *bleScan = nullptr;
 
-        case ESP_RST_POWERON:
-            return "POWERON";
 
-        case ESP_RST_EXT:
-            return "EXTERNAL";
+// SYNCボタン → loop()
+volatile bool requestBleScan = false;
 
-        case ESP_RST_SW:
-            return "SOFTWARE";
 
-        case ESP_RST_PANIC:
-            return "PANIC";
+// BLE callback → loop()
+volatile bool raceBoxFoundEvent = false;
+volatile bool scanEndedEvent = false;
 
-        case ESP_RST_INT_WDT:
-            return "INT_WDT";
 
-        case ESP_RST_TASK_WDT:
-            return "TASK_WDT";
-
-        case ESP_RST_WDT:
-            return "WDT";
-
-        case ESP_RST_DEEPSLEEP:
-            return "DEEPSLEEP";
-
-        case ESP_RST_BROWNOUT:
-            return "BROWNOUT";
-
-        default:
-            return "OTHER";
-    }
-}
+// 通常タスク側の状態
+bool bleScanning = false;
+bool raceBoxFoundThisScan = false;
 
 
 // ==================================================
@@ -168,82 +144,6 @@ void lcd_reset()
 
     TCA.write1(1, 1);
     delay(200);
-}
-
-
-// ==================================================
-// Diagnostic display
-// ==================================================
-
-void drawLine(
-    int y,
-    const char *text)
-{
-    gfx->setCursor(
-        10,
-        y
-    );
-
-    gfx->setTextColor(
-        gfx->color565(
-            255,
-            255,
-            255
-        )
-    );
-
-    gfx->setTextSize(2);
-
-    gfx->println(text);
-}
-
-
-void clearDiagnosticScreen()
-{
-    gfx->fillScreen(
-        gfx->color565(
-            0,
-            0,
-            0
-        )
-    );
-}
-
-
-// ==================================================
-// Checkpoint
-// ==================================================
-
-void checkpoint(
-    int y,
-    const char *text)
-{
-    char buf[128];
-
-    uint32_t freeHeap =
-        ESP.getFreeHeap();
-
-    uint32_t largestBlock =
-        heap_caps_get_largest_free_block(
-            MALLOC_CAP_INTERNAL |
-            MALLOC_CAP_8BIT
-        );
-
-    snprintf(
-        buf,
-        sizeof(buf),
-        "%s H:%u L:%u",
-        text,
-        (unsigned int)freeHeap,
-        (unsigned int)largestBlock
-    );
-
-    drawLine(
-        y,
-        buf
-    );
-
-    delay(800);
 }
 
 
@@ -285,36 +185,31 @@ void touch_read_cb(
     int16_t x[1];
     int16_t y[1];
 
-    if (touch.getPoint(
-            x,
-            y,
-            1)) {
+    if (touch.getPoint(x, y, 1)) {
 
-        int16_t raw_x =
-            x[0];
+        int16_t raw_x = x[0];
+        int16_t raw_y = y[0];
 
-        int16_t raw_y =
-            y[0];
 
-        // 物理 320x480
-        //     ↓ 90度回転
-        // LVGL 480x320
+        // 物理LCD 320x480
+        //      ↓ 90度回転
+        // LVGL     480x320
 
         int16_t screen_x =
             raw_y;
 
         int16_t screen_y =
-            (LCD_PHYS_WIDTH - 1)
-            - raw_x;
+            (LCD_PHYS_WIDTH - 1) - raw_x;
 
+
+        // 範囲チェック
 
         if (screen_x < 0) {
             screen_x = 0;
         }
 
         if (screen_x >= SCREEN_WIDTH) {
-            screen_x =
-                SCREEN_WIDTH - 1;
+            screen_x = SCREEN_WIDTH - 1;
         }
 
         if (screen_y < 0) {
@@ -322,8 +217,7 @@ void touch_read_cb(
         }
 
         if (screen_y >= SCREEN_HEIGHT) {
-            screen_y =
-                SCREEN_HEIGHT - 1;
+            screen_y = SCREEN_HEIGHT - 1;
         }
 
 
@@ -354,11 +248,13 @@ void updateRtcDisplay()
         return;
     }
 
+
     struct tm timeinfo;
 
     rtc.getDateTime(
         &timeinfo
     );
+
 
     char dateTimeText[32];
 
@@ -378,6 +274,7 @@ void updateRtcDisplay()
         timeinfo.tm_sec
     );
 
+
     lv_label_set_text(
         ui_uiLabelTime,
         dateTimeText
@@ -386,7 +283,126 @@ void updateRtcDisplay()
 
 
 // ==================================================
-// SYNC Button
+// RaceBox Scan Callback
+// ==================================================
+
+class RaceBoxScanCallbacks :
+    public NimBLEScanCallbacks
+{
+    void onResult(
+        const NimBLEAdvertisedDevice *device) override
+    {
+        // Active Scan時はScan Responseも揃った状態で
+        // onResult() が呼ばれる。
+
+        if (!device->haveName()) {
+            return;
+        }
+
+
+        std::string name =
+            device->getName();
+
+
+        // "RaceBox Micro " で始まる機器を探す
+
+        if (name.rfind(
+                RACEBOX_NAME_PREFIX,
+                0
+            ) != 0) {
+
+            return;
+        }
+
+
+        // RaceBox発見
+        raceBoxFoundEvent = true;
+
+
+        // 今回は接続しないので、
+        // 見つけた時点でスキャン終了
+        NimBLEDevice::getScan()->stop();
+    }
+
+
+    void onScanEnd(
+        const NimBLEScanResults &results,
+        int reason) override
+    {
+        scanEndedEvent = true;
+    }
+};
+
+
+RaceBoxScanCallbacks raceBoxScanCallbacks;
+
+
+// ==================================================
+// Start RaceBox Scan
+// ==================================================
+
+void startRaceBoxScan()
+{
+    if (bleScanning) {
+        return;
+    }
+
+
+    if (bleScan == nullptr) {
+
+        lv_label_set_text(
+            ui_uiLabelStatus,
+            "BLE ERROR"
+        );
+
+        return;
+    }
+
+
+    raceBoxFoundEvent = false;
+    scanEndedEvent = false;
+
+    raceBoxFoundThisScan = false;
+
+    bleScanning = true;
+
+
+    lv_label_set_text(
+        ui_uiLabelStatus,
+        "Scanning..."
+    );
+
+
+    // ----------------------------------------------
+    // スキャン開始
+    //
+    // duration   = 8000ms
+    // isContinue = false
+    // restart    = true
+    // ----------------------------------------------
+
+    bool started =
+        bleScan->start(
+            BLE_SCAN_TIME_MS,
+            false,
+            true
+        );
+
+
+    if (!started) {
+
+        bleScanning = false;
+
+        lv_label_set_text(
+            ui_uiLabelStatus,
+            "Scan start ERROR"
+        );
+    }
+}
+
+
+// ==================================================
+// SquareLine SYNC Button
 // ==================================================
 
 void sync_button_event_cb(
@@ -395,10 +411,13 @@ void sync_button_event_cb(
     if (lv_event_get_code(e) ==
         LV_EVENT_CLICKED) {
 
-        lv_label_set_text(
-            ui_uiLabelStatus,
-            "Touch OK!"
-        );
+        // BLE処理自体は
+        // LVGLイベントコールバック内では行わない。
+
+        if (!bleScanning) {
+
+            requestBleScan = true;
+        }
     }
 }
 
@@ -409,14 +428,22 @@ void sync_button_event_cb(
 
 void setup()
 {
-    bootCount++;
-
-
     // ==================================================
     // I2C
     // ==================================================
 
     Wire.begin(
+        I2C_SDA,
+        I2C_SCL
+    );
+
+
+    // ==================================================
+    // RTC
+    // ==================================================
+
+    rtcReady = rtc.begin(
+        Wire,
         I2C_SDA,
         I2C_SCL
     );
@@ -435,16 +462,38 @@ void setup()
 
 
     // ==================================================
-    // LCD
+    // LCD Reset
     // ==================================================
 
     lcd_reset();
+
+
+    // ==================================================
+    // Touch
+    // ==================================================
+
+    touch.begin(
+        Wire,
+        FT6X36_SLAVE_ADDRESS
+    );
+
+
+    // ==================================================
+    // LCD
+    // ==================================================
 
     gfx->begin();
 
     gfx->setRotation(1);
 
-    clearDiagnosticScreen();
+    gfx->fillScreen(
+        gfx->color565(
+            0,
+            0,
+            0
+        )
+    );
+
 
     pinMode(
         GFX_BL,
@@ -458,138 +507,10 @@ void setup()
 
 
     // ==================================================
-    // Boot info
-    // ==================================================
-
-    char buf[64];
-
-    snprintf(
-        buf,
-        sizeof(buf),
-        "Boot #%lu",
-        (unsigned long)bootCount
-    );
-
-    drawLine(
-        10,
-        buf
-    );
-
-
-    esp_reset_reason_t reason =
-        esp_reset_reason();
-
-    snprintf(
-        buf,
-        sizeof(buf),
-        "Reset: %s (%d)",
-        resetReasonText(reason),
-        (int)reason
-    );
-
-    drawLine(
-        35,
-        buf
-    );
-
-
-    checkpoint(
-        65,
-        "1 LCD OK"
-    );
-
-
-    // ==================================================
-    // NimBLE
-    // ==================================================
-
-    checkpoint(
-        90,
-        "2 BLE before"
-    );
-
-
-    NimBLEDevice::init("");
-
-
-    checkpoint(
-        115,
-        "3 BLE after"
-    );
-
-
-    // ==================================================
-    // RTC
-    // ==================================================
-
-    checkpoint(
-        140,
-        "4 RTC before"
-    );
-
-
-    rtcReady = rtc.begin(
-        Wire,
-        I2C_SDA,
-        I2C_SCL
-    );
-
-
-    if (rtcReady) {
-
-        checkpoint(
-            165,
-            "5 RTC OK"
-        );
-
-    } else {
-
-        checkpoint(
-            165,
-            "5 RTC ERROR"
-        );
-    }
-
-
-    // ==================================================
-    // Touch
-    // ==================================================
-
-    checkpoint(
-        190,
-        "6 Touch before"
-    );
-
-
-    touch.begin(
-        Wire,
-        FT6X36_SLAVE_ADDRESS
-    );
-
-
-    checkpoint(
-        215,
-        "7 Touch OK"
-    );
-
-
-    // ==================================================
     // LVGL
     // ==================================================
 
-    checkpoint(
-        240,
-        "8A lv_init before"
-    );
-
-
     lv_init();
-
-
-    checkpoint(
-        265,
-        "8B lv_init OK"
-    );
 
 
     lv_tick_set_cb(
@@ -599,11 +520,9 @@ void setup()
     );
 
 
-    checkpoint(
-        290,
-        "8C tick OK"
-    );
-
+    // --------------------------------------------------
+    // Display
+    // --------------------------------------------------
 
     lv_display_t *display =
         lv_display_create(
@@ -612,78 +531,11 @@ void setup()
         );
 
 
-    if (display == nullptr) {
-
-        clearDiagnosticScreen();
-
-        checkpoint(
-            30,
-            "ERR display NULL"
-        );
-
-        while (true) {
-            delay(1000);
-        }
-    }
-
-
-    // ==================================================
-    // Phase 2
-    // ==================================================
-
-    delay(1000);
-
-    clearDiagnosticScreen();
-
-
-    checkpoint(
-        20,
-        "8D display OK"
-    );
-
-
-    // ==================================================
-    // Color format
-    // ==================================================
-
     lv_display_set_color_format(
         display,
         LV_COLOR_FORMAT_RGB565
     );
 
-
-    checkpoint(
-        50,
-        "8E color OK"
-    );
-
-
-    // ==================================================
-    // Draw buffer alignment check
-    // ==================================================
-
-    char alignText[80];
-
-    snprintf(
-        alignText,
-        sizeof(alignText),
-        "BUF addr mod 4 = %u",
-        (unsigned int)(
-            (uintptr_t)draw_buf % 4
-        )
-    );
-
-    drawLine(
-        75,
-        alignText
-    );
-
-    delay(1200);
-
-
-    // ==================================================
-    // Display buffers
-    // ==================================================
 
     lv_display_set_buffers(
         display,
@@ -694,64 +546,23 @@ void setup()
     );
 
 
-    checkpoint(
-        105,
-        "8F buffers OK"
-    );
-
-
-    // ==================================================
-    // Flush callback
-    // ==================================================
-
     lv_display_set_flush_cb(
         display,
         display_flush_cb
     );
 
 
-    checkpoint(
-        135,
-        "8G flush OK"
-    );
-
-
-    // ==================================================
-    // Input device
-    // ==================================================
+    // --------------------------------------------------
+    // Touch input
+    // --------------------------------------------------
 
     lv_indev_t *indev =
         lv_indev_create();
 
 
-    if (indev == nullptr) {
-
-        checkpoint(
-            165,
-            "ERR indev NULL"
-        );
-
-        while (true) {
-            delay(1000);
-        }
-    }
-
-
-    checkpoint(
-        165,
-        "8H indev OK"
-    );
-
-
     lv_indev_set_type(
         indev,
         LV_INDEV_TYPE_POINTER
-    );
-
-
-    checkpoint(
-        195,
-        "8I type OK"
     );
 
 
@@ -761,40 +572,32 @@ void setup()
     );
 
 
-    checkpoint(
-        225,
-        "8J read CB OK"
-    );
-
-
     // ==================================================
     // SquareLine
     // ==================================================
 
-    checkpoint(
-        255,
-        "9A UI before"
-    );
-
-
     ui_init();
 
 
-    // ==================================================
-    // UI
-    // ==================================================
-
-    lv_label_set_text(
-        ui_uiLabelStatus,
-        "UI initialized"
-    );
-
+    // --------------------------------------------------
+    // RTC表示
+    // --------------------------------------------------
 
     if (rtcReady) {
+
+        lv_label_set_text(
+            ui_uiLabelStatus,
+            "Ready"
+        );
 
         updateRtcDisplay();
 
     } else {
+
+        lv_label_set_text(
+            ui_uiLabelStatus,
+            "RTC ERROR"
+        );
 
         lv_label_set_text(
             ui_uiLabelTime,
@@ -802,6 +605,10 @@ void setup()
         );
     }
 
+
+    // --------------------------------------------------
+    // SYNC Button
+    // --------------------------------------------------
 
     lv_obj_add_event_cb(
         ui_uiButtonSync,
@@ -812,21 +619,54 @@ void setup()
 
 
     // ==================================================
-    // First render
+    // NimBLE
     // ==================================================
 
-    for (int i = 0; i < 20; i++) {
+    NimBLEDevice::init("");
 
-        lv_timer_handler();
 
-        delay(10);
+    bleScan =
+        NimBLEDevice::getScan();
+
+
+    if (bleScan != nullptr) {
+
+        // コールバック
+        bleScan->setScanCallbacks(
+            &raceBoxScanCallbacks,
+            false
+        );
+
+
+        // Scan Responseも取得
+        bleScan->setActiveScan(
+            true
+        );
+
+
+        // ミリ秒指定
+        bleScan->setInterval(
+            100
+        );
+
+        bleScan->setWindow(
+            100
+        );
+
+
+        // スキャン結果を内部保存しない。
+        // callbackだけ利用するのでRAM節約にもなる。
+        bleScan->setMaxResults(
+            0
+        );
+
+    } else {
+
+        lv_label_set_text(
+            ui_uiLabelStatus,
+            "BLE init ERROR"
+        );
     }
-
-
-    lv_label_set_text(
-        ui_uiLabelStatus,
-        "UI OK"
-    );
 }
 
 
@@ -836,8 +676,16 @@ void setup()
 
 void loop()
 {
+    // ==================================================
+    // LVGL
+    // ==================================================
+
     lv_timer_handler();
 
+
+    // ==================================================
+    // RTC
+    // ==================================================
 
     if (rtcReady) {
 
@@ -847,6 +695,59 @@ void loop()
                 millis();
 
             updateRtcDisplay();
+        }
+    }
+
+
+    // ==================================================
+    // SYNC button → Scan
+    // ==================================================
+
+    if (requestBleScan) {
+
+        requestBleScan = false;
+
+        startRaceBoxScan();
+    }
+
+
+    // ==================================================
+    // RaceBox found
+    // ==================================================
+
+    if (raceBoxFoundEvent) {
+
+        raceBoxFoundEvent = false;
+
+        raceBoxFoundThisScan = true;
+
+        bleScanning = false;
+
+
+        lv_label_set_text(
+            ui_uiLabelStatus,
+            "RaceBox found!"
+        );
+    }
+
+
+    // ==================================================
+    // Scan finished
+    // ==================================================
+
+    if (scanEndedEvent) {
+
+        scanEndedEvent = false;
+
+        bleScanning = false;
+
+
+        if (!raceBoxFoundThisScan) {
+
+            lv_label_set_text(
+                ui_uiLabelStatus,
+                "RaceBox not found"
+            );
         }
     }
 
