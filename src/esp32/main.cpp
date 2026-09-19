@@ -1,11 +1,13 @@
 #include <Arduino.h>
 #include <Wire.h>
+#include <time.h>
 
 #include <Arduino_GFX_Library.h>
 #include <lvgl.h>
 
 #include "TCA9554.h"
 #include "TouchDrvFT6X36.hpp"
+#include "SensorPCF85063.hpp"
 
 // SquareLine UI
 extern "C" {
@@ -17,11 +19,11 @@ extern "C" {
 // Waveshare ESP32-S3-Touch-LCD-3.5
 // ==================================================
 
-// 物理LCDは縦 320 x 480
+// 物理LCD
 #define LCD_PHYS_WIDTH   320
 #define LCD_PHYS_HEIGHT  480
 
-// アプリでは横 480 x 320 として使用
+// 横画面として使用
 #define SCREEN_WIDTH     480
 #define SCREEN_HEIGHT    320
 
@@ -40,17 +42,23 @@ extern "C" {
 
 
 // ==================================================
-// TCA9554
+// Devices
 // ==================================================
 
 TCA9554 TCA(0x20);
 
-
-// ==================================================
-// Touch
-// ==================================================
-
 TouchDrvFT6X36 touch;
+
+SensorPCF85063 rtc;
+
+
+// ==================================================
+// RTC state
+// ==================================================
+
+bool rtcReady = false;
+
+uint32_t lastRtcUpdate = 0;
 
 
 // ==================================================
@@ -79,7 +87,6 @@ Arduino_GFX *gfx = new Arduino_ST7796(
 // LVGL
 // ==================================================
 
-// 横画面480pixel × 40ライン分
 static uint16_t draw_buf[SCREEN_WIDTH * 40];
 
 
@@ -89,8 +96,6 @@ static uint16_t draw_buf[SCREEN_WIDTH * 40];
 
 void lcd_reset()
 {
-    // LCD RESETはTCA9554 Port 1経由
-
     TCA.write1(1, 1);
     delay(10);
 
@@ -142,24 +147,14 @@ void touch_read_cb(
 
     if (touch.getPoint(x, y, 1)) {
 
-        // ------------------------------------------
-        // Touch ICから取得される座標
-        //
-        //   raw X : 0 ～ 319
-        //   raw Y : 0 ～ 479
-        //
-        // LCDを90度回転しているので、
-        // LVGLの480 x 320座標へ変換
-        // ------------------------------------------
-
         int16_t raw_x = x[0];
         int16_t raw_y = y[0];
 
+        // 320x480 -> 480x320
         int16_t screen_x = raw_y;
         int16_t screen_y =
             (LCD_PHYS_WIDTH - 1) - raw_x;
 
-        // 念のため範囲チェック
         if (screen_x < 0)
             screen_x = 0;
 
@@ -171,7 +166,6 @@ void touch_read_cb(
 
         if (screen_y >= SCREEN_HEIGHT)
             screen_y = SCREEN_HEIGHT - 1;
-
 
         data->state =
             LV_INDEV_STATE_PRESSED;
@@ -207,6 +201,40 @@ void sync_button_event_cb(lv_event_t *e)
 
 
 // ==================================================
+// RTC -> SquareLine
+// ==================================================
+
+void updateRtcDisplay()
+{
+    if (!rtcReady) {
+        return;
+    }
+
+    struct tm timeinfo;
+
+    rtc.getDateTime(&timeinfo);
+
+    char dateTimeText[32];
+
+    snprintf(
+        dateTimeText,
+        sizeof(dateTimeText),
+        "%04d/%02d/%02d\n%02d:%02d:%02d",
+        timeinfo.tm_year + 1900,
+        timeinfo.tm_mon + 1,
+        timeinfo.tm_mday,
+        timeinfo.tm_hour,
+        timeinfo.tm_min,
+        timeinfo.tm_sec
+    );
+
+    lv_label_set_text(
+        ui_uiLabelTime,
+        dateTimeText
+    );
+}
+
+// ==================================================
 // setup
 // ==================================================
 
@@ -221,6 +249,16 @@ void setup()
         I2C_SCL
     );
 
+
+    // --------------------------------------------------
+    // RTC
+    // --------------------------------------------------
+
+    rtcReady = rtc.begin(
+        Wire,
+        I2C_SDA,
+        I2C_SCL
+    );
 
     // --------------------------------------------------
     // TCA9554
@@ -257,9 +295,6 @@ void setup()
 
     gfx->begin();
 
-    // ★ ここが今回の重要ポイント
-    // 320x480 のLCDを90度回転して
-    // 480x320として使用
     gfx->setRotation(1);
 
     gfx->fillScreen(
@@ -290,7 +325,7 @@ void setup()
 
 
     // --------------------------------------------------
-    // LVGL tick
+    // Tick
     // --------------------------------------------------
 
     lv_tick_set_cb(
@@ -301,7 +336,7 @@ void setup()
 
 
     // --------------------------------------------------
-    // LVGL Display
+    // Display
     // --------------------------------------------------
 
     lv_display_t *display =
@@ -330,7 +365,7 @@ void setup()
 
 
     // --------------------------------------------------
-    // LVGL Touch Input
+    // Touch Input
     // --------------------------------------------------
 
     lv_indev_t *indev =
@@ -348,24 +383,41 @@ void setup()
 
 
     // ==================================================
-    // SquareLine UI
+    // SquareLine
     // ==================================================
 
     ui_init();
 
 
     // --------------------------------------------------
-    // 初期ステータス
+    // RTC状態表示
     // --------------------------------------------------
 
-    lv_label_set_text(
-        ui_uiLabelStatus,
-        "Ready"
-    );
+    if (rtcReady) {
+
+        lv_label_set_text(
+            ui_uiLabelStatus,
+            "RTC OK"
+        );
+
+        updateRtcDisplay();
+
+    } else {
+
+        lv_label_set_text(
+            ui_uiLabelStatus,
+            "RTC ERROR"
+        );
+
+        lv_label_set_text(
+            ui_uiLabelTime,
+            "--:--:--"
+        );
+    }
 
 
     // --------------------------------------------------
-    // SYNCボタン
+    // Button
     // --------------------------------------------------
 
     lv_obj_add_event_cb(
@@ -384,6 +436,22 @@ void setup()
 void loop()
 {
     lv_timer_handler();
+
+
+    // --------------------------------------------------
+    // RTCを1秒ごとに更新
+    // --------------------------------------------------
+
+    if (rtcReady) {
+
+        if (millis() - lastRtcUpdate >= 1000) {
+
+            lastRtcUpdate = millis();
+
+            updateRtcDisplay();
+        }
+    }
+
 
     delay(5);
 }
