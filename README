@@ -1,0 +1,19 @@
+Board:
+  Waveshare ESP32-S3-Touch-LCD-3.5
+
+Platform:
+  pioarduino 54.03.20
+  Arduino-ESP32 3.2.0
+
+Display:
+  ST7796
+  Arduino_GFX 1.5.5
+
+Build:
+  Dev Container / PlatformIO
+
+Upload:
+  WSL / esptool 4.8.1 / usbipd
+
+Known good:
+  LCD color test OK
