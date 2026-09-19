@@ -87,10 +87,8 @@ Arduino_GFX *gfx = new Arduino_ST7796(
 // LVGL
 // ==================================================
 //
-// ★ 非常に重要
-//
-// NimBLE追加によって静的変数の配置が変わっても
-// LVGL描画バッファが必ず必要な境界に配置されるようにする。
+// ★ 必須
+// LVGL描画バッファを正しくアラインする
 //
 // ==================================================
 
@@ -115,6 +113,10 @@ uint32_t lastRtcUpdate = 0;
 
 NimBLEScan *bleScan = nullptr;
 
+NimBLEClient *raceBoxClient = nullptr;
+
+const NimBLEAdvertisedDevice *raceBoxDevice = nullptr;
+
 
 // SYNCボタン → loop()
 volatile bool requestBleScan = false;
@@ -123,9 +125,10 @@ volatile bool requestBleScan = false;
 // BLE callback → loop()
 volatile bool raceBoxFoundEvent = false;
 volatile bool scanEndedEvent = false;
+volatile bool disconnectedEvent = false;
 
 
-// 通常タスク側の状態
+// 通常処理側
 bool bleScanning = false;
 bool raceBoxFoundThisScan = false;
 
@@ -190,10 +193,9 @@ void touch_read_cb(
         int16_t raw_x = x[0];
         int16_t raw_y = y[0];
 
-
-        // 物理LCD 320x480
-        //      ↓ 90度回転
-        // LVGL     480x320
+        // 物理 320x480
+        // ↓
+        // 横画面 480x320
 
         int16_t screen_x =
             raw_y;
@@ -201,8 +203,6 @@ void touch_read_cb(
         int16_t screen_y =
             (LCD_PHYS_WIDTH - 1) - raw_x;
 
-
-        // 範囲チェック
 
         if (screen_x < 0) {
             screen_x = 0;
@@ -248,7 +248,6 @@ void updateRtcDisplay()
         return;
     }
 
-
     struct tm timeinfo;
 
     rtc.getDateTime(
@@ -283,7 +282,33 @@ void updateRtcDisplay()
 
 
 // ==================================================
-// RaceBox Scan Callback
+// BLE Client Callback
+// ==================================================
+
+class RaceBoxClientCallbacks :
+    public NimBLEClientCallbacks
+{
+    void onConnect(
+        NimBLEClient *client) override
+    {
+        // UI操作はここでは行わない
+    }
+
+
+    void onDisconnect(
+        NimBLEClient *client,
+        int reason) override
+    {
+        disconnectedEvent = true;
+    }
+};
+
+
+RaceBoxClientCallbacks raceBoxClientCallbacks;
+
+
+// ==================================================
+// BLE Scan Callback
 // ==================================================
 
 class RaceBoxScanCallbacks :
@@ -292,9 +317,6 @@ class RaceBoxScanCallbacks :
     void onResult(
         const NimBLEAdvertisedDevice *device) override
     {
-        // Active Scan時はScan Responseも揃った状態で
-        // onResult() が呼ばれる。
-
         if (!device->haveName()) {
             return;
         }
@@ -304,7 +326,7 @@ class RaceBoxScanCallbacks :
             device->getName();
 
 
-        // "RaceBox Micro " で始まる機器を探す
+        // "RaceBox Micro " で始まる機器のみ
 
         if (name.rfind(
                 RACEBOX_NAME_PREFIX,
@@ -315,12 +337,18 @@ class RaceBoxScanCallbacks :
         }
 
 
+        // ------------------------------------------
         // RaceBox発見
-        raceBoxFoundEvent = true;
+        // ------------------------------------------
+
+        raceBoxDevice =
+            device;
+
+        raceBoxFoundEvent =
+            true;
 
 
-        // 今回は接続しないので、
-        // 見つけた時点でスキャン終了
+        // 接続前にスキャン停止
         NimBLEDevice::getScan()->stop();
     }
 
@@ -329,7 +357,8 @@ class RaceBoxScanCallbacks :
         const NimBLEScanResults &results,
         int reason) override
     {
-        scanEndedEvent = true;
+        scanEndedEvent =
+            true;
     }
 };
 
@@ -338,12 +367,26 @@ RaceBoxScanCallbacks raceBoxScanCallbacks;
 
 
 // ==================================================
-// Start RaceBox Scan
+// RaceBox Scan Start
 // ==================================================
 
 void startRaceBoxScan()
 {
     if (bleScanning) {
+        return;
+    }
+
+
+    // すでに接続済みなら何もしない
+
+    if (raceBoxClient != nullptr &&
+        raceBoxClient->isConnected()) {
+
+        lv_label_set_text(
+            ui_uiLabelStatus,
+            "BLE Connected"
+        );
+
         return;
     }
 
@@ -357,6 +400,15 @@ void startRaceBoxScan()
 
         return;
     }
+
+
+    // ----------------------------------------------
+    // 前回の結果を破棄
+    // ----------------------------------------------
+
+    raceBoxDevice = nullptr;
+
+    bleScan->clearResults();
 
 
     raceBoxFoundEvent = false;
@@ -374,11 +426,7 @@ void startRaceBoxScan()
 
 
     // ----------------------------------------------
-    // スキャン開始
-    //
-    // duration   = 8000ms
-    // isContinue = false
-    // restart    = true
+    // Scan start
     // ----------------------------------------------
 
     bool started =
@@ -402,6 +450,73 @@ void startRaceBoxScan()
 
 
 // ==================================================
+// RaceBox Connect
+// ==================================================
+
+bool connectRaceBox()
+{
+    if (raceBoxDevice == nullptr) {
+        return false;
+    }
+
+
+    // ----------------------------------------------
+    // Client作成
+    // ----------------------------------------------
+
+    if (raceBoxClient == nullptr) {
+
+        raceBoxClient =
+            NimBLEDevice::createClient();
+
+
+        if (raceBoxClient == nullptr) {
+            return false;
+        }
+
+
+        raceBoxClient->setClientCallbacks(
+            &raceBoxClientCallbacks,
+            false
+        );
+
+
+        // 接続タイムアウト 5秒
+        raceBoxClient->setConnectTimeout(
+            5000
+        );
+    }
+
+
+    // ----------------------------------------------
+    // 既に接続済み
+    // ----------------------------------------------
+
+    if (raceBoxClient->isConnected()) {
+        return true;
+    }
+
+
+    // ----------------------------------------------
+    // RaceBoxへ接続
+    // ----------------------------------------------
+
+    bool result =
+        raceBoxClient->connect(
+            raceBoxDevice
+        );
+
+
+    if (!result) {
+        return false;
+    }
+
+
+    return raceBoxClient->isConnected();
+}
+
+
+// ==================================================
 // SquareLine SYNC Button
 // ==================================================
 
@@ -411,12 +526,10 @@ void sync_button_event_cb(
     if (lv_event_get_code(e) ==
         LV_EVENT_CLICKED) {
 
-        // BLE処理自体は
-        // LVGLイベントコールバック内では行わない。
-
         if (!bleScanning) {
 
-            requestBleScan = true;
+            requestBleScan =
+                true;
         }
     }
 }
@@ -607,7 +720,7 @@ void setup()
 
 
     // --------------------------------------------------
-    // SYNC Button
+    // SYNC button
     // --------------------------------------------------
 
     lv_obj_add_event_cb(
@@ -631,34 +744,32 @@ void setup()
 
     if (bleScan != nullptr) {
 
-        // コールバック
         bleScan->setScanCallbacks(
             &raceBoxScanCallbacks,
             false
         );
 
 
-        // Scan Responseも取得
         bleScan->setActiveScan(
             true
         );
 
 
-        // ミリ秒指定
         bleScan->setInterval(
             100
         );
+
 
         bleScan->setWindow(
             100
         );
 
 
-        // スキャン結果を内部保存しない。
-        // callbackだけ利用するのでRAM節約にもなる。
-        bleScan->setMaxResults(
-            0
-        );
+        // 今回はAdvertisedDeviceへのポインタを
+        // 接続処理で使用するので、
+        // scan resultsを保持する。
+        //
+        // setMaxResults(0) は使用しない。
 
     } else {
 
@@ -700,12 +811,13 @@ void loop()
 
 
     // ==================================================
-    // SYNC button → Scan
+    // SYNC → Scan
     // ==================================================
 
     if (requestBleScan) {
 
-        requestBleScan = false;
+        requestBleScan =
+            false;
 
         startRaceBoxScan();
     }
@@ -717,29 +829,60 @@ void loop()
 
     if (raceBoxFoundEvent) {
 
-        raceBoxFoundEvent = false;
+        raceBoxFoundEvent =
+            false;
 
-        raceBoxFoundThisScan = true;
+        raceBoxFoundThisScan =
+            true;
 
-        bleScanning = false;
+        bleScanning =
+            false;
 
 
         lv_label_set_text(
             ui_uiLabelStatus,
-            "RaceBox found!"
+            "Connecting..."
         );
+
+
+        // Connecting... を一度描画
+        lv_timer_handler();
+
+        delay(50);
+
+
+        // ------------------------------------------
+        // 接続
+        // ------------------------------------------
+
+        if (connectRaceBox()) {
+
+            lv_label_set_text(
+                ui_uiLabelStatus,
+                "BLE Connected"
+            );
+
+        } else {
+
+            lv_label_set_text(
+                ui_uiLabelStatus,
+                "Connect ERROR"
+            );
+        }
     }
 
 
     // ==================================================
-    // Scan finished
+    // Scan end
     // ==================================================
 
     if (scanEndedEvent) {
 
-        scanEndedEvent = false;
+        scanEndedEvent =
+            false;
 
-        bleScanning = false;
+        bleScanning =
+            false;
 
 
         if (!raceBoxFoundThisScan) {
@@ -749,6 +892,23 @@ void loop()
                 "RaceBox not found"
             );
         }
+    }
+
+
+    // ==================================================
+    // Disconnect
+    // ==================================================
+
+    if (disconnectedEvent) {
+
+        disconnectedEvent =
+            false;
+
+
+        lv_label_set_text(
+            ui_uiLabelStatus,
+            "BLE Disconnected"
+        );
     }
 
 
