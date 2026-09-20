@@ -2,6 +2,7 @@
 #include <Wire.h>
 
 #include <cstdio>
+#include <cstdint>
 #include <ctime>
 
 #include "app_config.h"
@@ -26,8 +27,26 @@ RaceBoxState lastRaceBoxState =
 bool rtcSyncPending =
     false;
 
-bool waitingGpsFixShown =
+// ==================================================
+// Temporary status
+//
+// "RTC Synced" を数秒表示したあと "Ready" へ戻す。
+// millis() wrap-aroundにも対応した比較を使う。
+// ==================================================
+
+constexpr uint32_t RTC_SYNCED_MESSAGE_MS =
+    3000;
+
+bool returnToReadyPending =
     false;
+
+uint32_t returnToReadyAt =
+    0;
+
+
+// ==================================================
+// RTC display
+// ==================================================
 
 void updateRtcDisplay()
 {
@@ -45,6 +64,62 @@ void updateRtcDisplay()
         );
     }
 }
+
+
+// ==================================================
+// Temporary status helpers
+// ==================================================
+
+void cancelReturnToReady()
+{
+    returnToReadyPending =
+        false;
+}
+
+void showRtcSyncedTemporarily()
+{
+    displaySetStatus(
+        "RTC Synced"
+    );
+
+    returnToReadyAt =
+        millis() +
+        RTC_SYNCED_MESSAGE_MS;
+
+    returnToReadyPending =
+        true;
+}
+
+void updateTemporaryStatus()
+{
+    if (!returnToReadyPending) {
+        return;
+    }
+
+    // signed差分にすることでmillis()のwrap-aroundに対応
+    if (static_cast<int32_t>(
+            millis() - returnToReadyAt
+        ) < 0) {
+
+        return;
+    }
+
+    returnToReadyPending =
+        false;
+
+    // 同期処理中ではない時だけReadyへ戻す
+    if (!rtcSyncPending) {
+
+        displaySetStatus(
+            "Ready"
+        );
+    }
+}
+
+
+// ==================================================
+// BLE error state
+// ==================================================
 
 bool isTerminalBleError(
     RaceBoxState state)
@@ -67,6 +142,11 @@ bool isTerminalBleError(
     }
 }
 
+
+// ==================================================
+// RaceBox state -> UI status
+// ==================================================
+
 void updateRaceBoxStatus()
 {
     const RaceBoxState currentState =
@@ -77,6 +157,10 @@ void updateRaceBoxStatus()
 
         return;
     }
+
+    // BLE状態が新しく変わったなら、
+    // 過去の "RTC Synced -> Ready" タイマーは無効化する。
+    cancelReturnToReady();
 
     displaySetStatus(
         raceboxBleStateText(
@@ -95,6 +179,11 @@ void updateRaceBoxStatus()
         currentState;
 }
 
+
+// ==================================================
+// RMC -> JST -> RTC
+// ==================================================
+
 void processRaceBoxRmc()
 {
     char sentence[192];
@@ -106,7 +195,7 @@ void processRaceBoxRmc()
         return;
     }
 
-    // 接続中はRMCを受信し続けるが、
+    // BLE接続中はRMCを受信し続けるが、
     // RTC同期要求がない時は何もしない。
     if (!rtcSyncPending) {
         return;
@@ -118,27 +207,32 @@ void processRaceBoxRmc()
             sentence,
             rmc)) {
 
-        // 壊れた文やchecksum不正は無視。
+        // 壊れた文、checksum不正などは無視して
         // 次のRMCを待つ。
         return;
     }
 
-    // RMC Status = V の間は
-    // RTCを書き換えずGPS fixを待つ。
+    // ==================================================
+    // GPS Fix待ち
+    //
+    // RMC Status:
+    //   A = Valid
+    //   V = Invalid
+    // ==================================================
+
     if (!rmc.navigationValid) {
 
-        if (!waitingGpsFixShown) {
-
-            displaySetStatus(
-                "Waiting GPS fix..."
-            );
-
-            waitingGpsFixShown =
-                true;
-        }
+        displaySetStatus(
+            "Waiting GPS..."
+        );
 
         return;
     }
+
+
+    // ==================================================
+    // UTC -> JST
+    // ==================================================
 
     std::tm jst{};
 
@@ -157,6 +251,11 @@ void processRaceBoxRmc()
         return;
     }
 
+
+    // ==================================================
+    // RTC check
+    // ==================================================
+
     if (!rtcReady) {
 
         displaySetStatus(
@@ -168,6 +267,11 @@ void processRaceBoxRmc()
 
         return;
     }
+
+
+    // ==================================================
+    // PCF85063へJSTを書き込み
+    // ==================================================
 
     if (!rtcClockSet(
             jst)) {
@@ -182,22 +286,48 @@ void processRaceBoxRmc()
         return;
     }
 
-    // RTCへ書いた直後に表示も更新
-    updateRtcDisplay();
 
-    displaySetStatus(
-        "RTC Synced"
-    );
+    // ==================================================
+    // Success
+    // ==================================================
+
+    // RTCへ書いた直後に時刻表示も更新
+    updateRtcDisplay();
 
     // 1回だけ同期
     rtcSyncPending =
         false;
 
-    waitingGpsFixShown =
-        false;
+    // ==================================================
+    // RaceBoxを切断
+    //
+    // RaceBox Microは同時に複数のBLE Centralから
+    // 接続できないため、RTC同期が済んだら即座に切断して
+    // スマホアプリへ接続権を返す。
+    // ==================================================
+
+    const bool disconnected =
+        raceboxBleDisconnect();
+
+    if (!disconnected) {
+
+        displaySetStatus(
+            "BLE disconnect ERROR"
+        );
+
+        return;
+    }
+
+    // 成功表示を3秒出してからReadyへ戻す
+    showRtcSyncedTemporarily();
 }
 
 } // namespace
+
+
+// ==================================================
+// setup
+// ==================================================
 
 void setup()
 {
@@ -207,12 +337,25 @@ void setup()
         I2C_SCL
     );
 
+
+    // ==================================================
+    // Display
+    // ==================================================
+
     if (!displayBegin()) {
 
         while (true) {
             delay(1000);
         }
     }
+
+
+    // ==================================================
+    // RTC
+    //
+    // 起動直後は保存済みRTC時刻をそのまま表示する。
+    // GPS同期はSYNCボタンを押した時だけ実行する。
+    // ==================================================
 
     rtcReady =
         rtcClockBegin();
@@ -224,13 +367,18 @@ void setup()
         );
 
         updateRtcDisplay();
-    }
-    else {
+
+    } else {
 
         displaySetStatus(
             "RTC ERROR"
         );
     }
+
+
+    // ==================================================
+    // RaceBox BLE
+    // ==================================================
 
     if (!raceboxBleBegin()) {
 
@@ -239,9 +387,15 @@ void setup()
         );
     }
 
+
     lastRaceBoxState =
         raceboxBleGetState();
 }
+
+
+// ==================================================
+// loop
+// ==================================================
 
 void loop()
 {
@@ -251,20 +405,27 @@ void loop()
 
     displayLoop();
 
+
     // ==================================================
     // SYNC button
+    //
+    // 初回:
+    //   Scan -> Connect -> Subscribe -> GPS待ち
+    //
+    // RaceBox接続維持中の2回目以降:
+    //   再Scanせず次のRMCを待つ
     // ==================================================
 
     if (displayConsumeSyncRequest()) {
 
+        cancelReturnToReady();
+
         rtcSyncPending =
             true;
 
-        waitingGpsFixShown =
-            false;
-
         raceboxBleStartScan();
     }
+
 
     // ==================================================
     // RaceBox
@@ -275,6 +436,7 @@ void loop()
     updateRaceBoxStatus();
 
     processRaceBoxRmc();
+
 
     // ==================================================
     // RTC display
@@ -288,6 +450,14 @@ void loop()
 
         updateRtcDisplay();
     }
+
+
+    // ==================================================
+    // Temporary UI messages
+    // ==================================================
+
+    updateTemporaryStatus();
+
 
     delay(5);
 }

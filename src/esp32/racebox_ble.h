@@ -28,6 +28,11 @@ void raceboxBleLoop();
 
 void raceboxBleStartScan();
 
+// RTC同期完了後など、RaceBoxとのBLE接続を明示的に切断する。
+// true  = disconnect要求を受け付けた / 既に未接続
+// false = disconnect要求に失敗
+bool raceboxBleDisconnect();
+
 RaceBoxState raceboxBleGetState();
 
 const char *raceboxBleStateText(

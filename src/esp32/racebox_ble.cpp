@@ -37,6 +37,11 @@ volatile bool scanEndedEvent =
 volatile bool disconnectedEvent =
     false;
 
+// ESP32側から意図的に切断した場合は、
+// "BLE Disconnected" エラー表示へ遷移させない。
+volatile bool intentionalDisconnect =
+    false;
+
 bool bleScanning =
     false;
 
@@ -711,11 +716,55 @@ void raceboxBleLoop()
 
         clearRxStream();
 
-        setState(
-            RaceBoxState::Disconnected
-        );
+        if (intentionalDisconnect) {
+
+            // RTC同期完了後などの正常な切断。
+            // UIは main.cpp 側の "RTC Synced" -> "Ready"
+            // に任せるので、ここでは状態をエラーへ変えない。
+            intentionalDisconnect =
+                false;
+
+        } else {
+
+            // RaceBox電源OFFなどの予期しない切断
+            setState(
+                RaceBoxState::Disconnected
+            );
+        }
     }
 }
+
+bool raceboxBleDisconnect()
+{
+    // Client未作成または既に切断済みなら成功扱い
+    if (raceBoxClient == nullptr ||
+        !raceBoxClient->isConnected()) {
+
+        raceBoxTxCharacteristic =
+            nullptr;
+
+        clearRxStream();
+
+        return true;
+    }
+
+    intentionalDisconnect =
+        true;
+
+    const bool result =
+        raceBoxClient->disconnect();
+
+    if (!result) {
+
+        intentionalDisconnect =
+            false;
+
+        return false;
+    }
+
+    return true;
+}
+
 
 RaceBoxState raceboxBleGetState()
 {
