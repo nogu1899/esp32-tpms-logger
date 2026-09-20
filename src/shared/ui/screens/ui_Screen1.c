@@ -27,6 +27,8 @@ lv_obj_t * ui_uiLabelRRTemp = NULL;
 lv_obj_t * ui_uiLabelStatus = NULL;
 lv_obj_t * ui_uiButtonSync = NULL;
 lv_obj_t * ui_uiLabelSyncButton = NULL;
+lv_obj_t * ui_uiButtonSettings = NULL;
+lv_obj_t * ui_uiLabelSettingsButton = NULL;
 // event funtions
 
 // build funtions
@@ -291,9 +293,9 @@ void ui_Screen1_screen_init(void)
     lv_obj_set_style_bg_opa(ui_uiLabelRRTemp, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_uiLabelStatus = lv_label_create(ui_Screen1);
-    lv_obj_set_width(ui_uiLabelStatus, 320);
+    lv_obj_set_width(ui_uiLabelStatus, 226);
     lv_obj_set_height(ui_uiLabelStatus, 28);
-    lv_obj_set_x(ui_uiLabelStatus, -55);
+    lv_obj_set_x(ui_uiLabelStatus, -112);
     lv_obj_set_y(ui_uiLabelStatus, 137);
     lv_obj_set_align(ui_uiLabelStatus, LV_ALIGN_CENTER);
     lv_label_set_text(ui_uiLabelStatus, "Ready");
@@ -333,6 +335,35 @@ void ui_Screen1_screen_init(void)
     lv_obj_set_style_bg_color(ui_uiLabelSyncButton, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
     lv_obj_set_style_bg_opa(ui_uiLabelSyncButton, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
 
+    ui_uiButtonSettings = lv_button_create(ui_Screen1);
+    lv_obj_set_width(ui_uiButtonSettings, 80);
+    lv_obj_set_height(ui_uiButtonSettings, 42);
+    lv_obj_set_x(ui_uiButtonSettings, 66);
+    lv_obj_set_y(ui_uiButtonSettings, 137);
+    lv_obj_set_align(ui_uiButtonSettings, LV_ALIGN_CENTER);
+    lv_obj_add_flag(ui_uiButtonSettings, LV_OBJ_FLAG_SCROLL_ON_FOCUS);     /// Flags
+    lv_obj_remove_flag(ui_uiButtonSettings, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_obj_set_style_radius(ui_uiButtonSettings, 10, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiButtonSettings, lv_color_hex(0x434E5E), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiButtonSettings, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_color(ui_uiButtonSettings, lv_color_hex(0x519FED), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_opa(ui_uiButtonSettings, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(ui_uiButtonSettings, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiButtonSettings, lv_color_hex(0x1E5CA1), LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(ui_uiButtonSettings, 255, LV_PART_MAIN | LV_STATE_PRESSED);
+
+    ui_uiLabelSettingsButton = lv_label_create(ui_uiButtonSettings);
+    lv_obj_set_width(ui_uiLabelSettingsButton, 68);
+    lv_obj_set_height(ui_uiLabelSettingsButton, 22);
+    lv_obj_set_align(ui_uiLabelSettingsButton, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelSettingsButton, "SET");
+    lv_obj_set_style_text_color(ui_uiLabelSettingsButton, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelSettingsButton, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelSettingsButton, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelSettingsButton, &lv_font_montserrat_14, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelSettingsButton, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelSettingsButton, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
 }
 
 void ui_Screen1_screen_destroy(void)
@@ -362,5 +393,7 @@ void ui_Screen1_screen_destroy(void)
     ui_uiLabelStatus = NULL;
     ui_uiButtonSync = NULL;
     ui_uiLabelSyncButton = NULL;
+    ui_uiButtonSettings = NULL;
+    ui_uiLabelSettingsButton = NULL;
 
 }

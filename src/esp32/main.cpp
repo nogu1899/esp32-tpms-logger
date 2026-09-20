@@ -11,6 +11,7 @@
 #include "racebox_ble.h"
 #include "rtc_clock.h"
 #include "tpms_ble.h"
+#include "tpms_config.h"
 
 namespace {
 
@@ -399,12 +400,18 @@ void processTpmsReadings()
 
         // BLE callbackではLVGLを触らず、
         // main loop側でUIを更新する。
-        displaySetTpmsReading(
-            reading.sensorIndex,
-            reading.sensorId,
-            reading.pressureBar,
-            reading.temperatureC
-        );
+        const int8_t wheelIndex =
+            tpmsConfigFindWheelForSensor(
+                reading.sensorIndex
+            );
+
+        if (wheelIndex >= 0) {
+            displaySetTpmsReading(
+                static_cast<uint8_t>(wheelIndex),
+                reading.pressureBar,
+                reading.temperatureC
+            );
+        }
     }
 }
 
@@ -496,6 +503,21 @@ void setup()
 
 
     // ==================================================
+    // TPMS assignment configuration (NVS)
+    // ==================================================
+
+    if (!tpmsConfigBegin()) {
+        displaySetStatus(
+            "TPMS CFG ERROR"
+        );
+    }
+
+    displaySetTpmsAssignments(
+        tpmsConfigGetAssignments()
+    );
+
+
+    // ==================================================
     // RTC
     //
     // 起動直後は保存済みRTC時刻をそのまま表示する。
@@ -564,6 +586,35 @@ void loop()
     // ==================================================
 
     displayLoop();
+
+
+    // ==================================================
+    // TPMS settings SAVE
+    // ==================================================
+
+    TpmsAssignments requestedAssignments{};
+
+    if (displayConsumeTpmsSettingsSave(
+            requestedAssignments)) {
+
+        if (tpmsConfigSaveAssignments(
+                requestedAssignments)) {
+
+            displaySetTpmsAssignments(
+                tpmsConfigGetAssignments()
+            );
+
+            displaySetStatus(
+                "TPMS Settings Saved"
+            );
+
+        } else {
+
+            displaySetStatus(
+                "TPMS Save ERROR"
+            );
+        }
+    }
 
 
     // ==================================================

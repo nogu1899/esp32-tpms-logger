@@ -9,6 +9,7 @@
 #include "TouchDrvFT6X36.hpp"
 
 #include "app_config.h"
+#include "tpms_config.h"
 
 extern "C" {
 #include "../shared/ui/ui.h"
@@ -52,6 +53,20 @@ static uint8_t drawBuf[
 ];
 
 volatile bool syncRequested = false;
+
+bool settingsSaveRequested = false;
+
+TpmsAssignments currentAssignments = {
+    { TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF }
+};
+
+TpmsAssignments workingAssignments = {
+    { TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF }
+};
+
+TpmsAssignments pendingAssignments = {
+    { TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF }
+};
 
 void lcdReset()
 {
@@ -138,14 +153,108 @@ void touchReadCb(
         screenY;
 }
 
-void syncButtonEventCb(
-    lv_event_t *event)
+const char *sensorAssignmentText(uint8_t sensorIndex)
 {
-    if (lv_event_get_code(event) ==
-        LV_EVENT_CLICKED) {
+    if (sensorIndex == TPMS_SENSOR_OFF || sensorIndex >= TPMS_SENSOR_COUNT) {
+        return "OFF";
+    }
+    return TPMS_SENSOR_IDS[sensorIndex];
+}
 
+lv_obj_t *settingsValueLabel(uint8_t wheelIndex)
+{
+    switch (wheelIndex) {
+        case TPMS_WHEEL_FL: return ui_uiLabelSettingsFLValue;
+        case TPMS_WHEEL_FR: return ui_uiLabelSettingsFRValue;
+        case TPMS_WHEEL_RL: return ui_uiLabelSettingsRLValue;
+        case TPMS_WHEEL_RR: return ui_uiLabelSettingsRRValue;
+        default: return nullptr;
+    }
+}
+
+void refreshSettingsScreen()
+{
+    for (uint8_t wheel = 0; wheel < TPMS_WHEEL_COUNT; ++wheel) {
+        lv_obj_t *label = settingsValueLabel(wheel);
+        if (label == nullptr) continue;
+
+        lv_label_set_text(
+            label,
+            sensorAssignmentText(workingAssignments.sensorForWheel[wheel])
+        );
+    }
+}
+
+bool sensorUsedByOtherWheel(uint8_t wheelIndex, uint8_t sensorIndex)
+{
+    for (uint8_t wheel = 0; wheel < TPMS_WHEEL_COUNT; ++wheel) {
+        if (wheel == wheelIndex) continue;
+        if (workingAssignments.sensorForWheel[wheel] == sensorIndex) return true;
+    }
+    return false;
+}
+
+void cycleWheelAssignment(uint8_t wheelIndex)
+{
+    if (wheelIndex >= TPMS_WHEEL_COUNT) return;
+
+    const uint8_t current = workingAssignments.sensorForWheel[wheelIndex];
+    uint8_t position = (current == TPMS_SENSOR_OFF) ? TPMS_SENSOR_COUNT : current;
+
+    for (uint8_t attempt = 0; attempt < TPMS_SENSOR_COUNT + 1; ++attempt) {
+        position = (position + 1) % (TPMS_SENSOR_COUNT + 1);
+        const uint8_t candidate =
+            (position == TPMS_SENSOR_COUNT) ? TPMS_SENSOR_OFF : position;
+
+        if (candidate == TPMS_SENSOR_OFF ||
+            !sensorUsedByOtherWheel(wheelIndex, candidate)) {
+            workingAssignments.sensorForWheel[wheelIndex] = candidate;
+            break;
+        }
+    }
+
+    refreshSettingsScreen();
+}
+
+void syncButtonEventCb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
         syncRequested = true;
     }
+}
+
+void settingsButtonEventCb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
+
+    workingAssignments = currentAssignments;
+    refreshSettingsScreen();
+    lv_screen_load(ui_Settings);
+}
+
+void settingsWheelEventCb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
+
+    const uintptr_t wheelIndex = reinterpret_cast<uintptr_t>(
+        lv_event_get_user_data(event));
+    cycleWheelAssignment(static_cast<uint8_t>(wheelIndex));
+}
+
+void settingsBackEventCb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
+        lv_screen_load(ui_Screen1);
+    }
+}
+
+void settingsSaveEventCb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
+
+    pendingAssignments = workingAssignments;
+    settingsSaveRequested = true;
+    lv_screen_load(ui_Screen1);
 }
 
 } // namespace
@@ -243,6 +352,55 @@ bool displayBegin()
         nullptr
     );
 
+    lv_obj_add_event_cb(
+        ui_uiButtonSettings,
+        settingsButtonEventCb,
+        LV_EVENT_CLICKED,
+        nullptr
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonSettingsFL,
+        settingsWheelEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(static_cast<uintptr_t>(TPMS_WHEEL_FL))
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonSettingsFR,
+        settingsWheelEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(static_cast<uintptr_t>(TPMS_WHEEL_FR))
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonSettingsRL,
+        settingsWheelEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(static_cast<uintptr_t>(TPMS_WHEEL_RL))
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonSettingsRR,
+        settingsWheelEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(static_cast<uintptr_t>(TPMS_WHEEL_RR))
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonSettingsBack,
+        settingsBackEventCb,
+        LV_EVENT_CLICKED,
+        nullptr
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonSettingsSave,
+        settingsSaveEventCb,
+        LV_EVENT_CLICKED,
+        nullptr
+    );
+
     return true;
 }
 
@@ -291,120 +449,102 @@ void displaySetDateTime(
 }
 
 
+void displaySetTpmsAssignments(const TpmsAssignments &assignments)
+{
+    currentAssignments = assignments;
+
+    static const char *const wheelNames[TPMS_WHEEL_COUNT] = {
+        "FL", "FR", "RL", "RR"
+    };
+
+    lv_obj_t *nameLabels[TPMS_WHEEL_COUNT] = {
+        ui_uiLabelFLName, ui_uiLabelFRName, ui_uiLabelRLName, ui_uiLabelRRName
+    };
+
+    lv_obj_t *pressureLabels[TPMS_WHEEL_COUNT] = {
+        ui_uiLabelFLPressure, ui_uiLabelFRPressure,
+        ui_uiLabelRLPressure, ui_uiLabelRRPressure
+    };
+
+    lv_obj_t *temperatureLabels[TPMS_WHEEL_COUNT] = {
+        ui_uiLabelFLTemp, ui_uiLabelFRTemp,
+        ui_uiLabelRLTemp, ui_uiLabelRRTemp
+    };
+
+    for (uint8_t wheel = 0; wheel < TPMS_WHEEL_COUNT; ++wheel) {
+        if (nameLabels[wheel] != nullptr) {
+            lv_label_set_text(nameLabels[wheel], wheelNames[wheel]);
+        }
+
+        const bool enabled =
+            assignments.sensorForWheel[wheel] != TPMS_SENSOR_OFF;
+
+        if (pressureLabels[wheel] != nullptr) {
+            lv_label_set_text(
+                pressureLabels[wheel],
+                enabled ? "--.-- bar" : "OFF"
+            );
+        }
+
+        if (temperatureLabels[wheel] != nullptr) {
+            lv_label_set_text(
+                temperatureLabels[wheel],
+                enabled ? "--.- °C" : ""
+            );
+        }
+    }
+}
+
 void displaySetTpmsReading(
-    uint8_t sensorIndex,
-    const char *sensorId,
+    uint8_t wheelIndex,
     float pressureBar,
     float temperatureC)
 {
-    lv_obj_t *nameLabel =
-        nullptr;
+    lv_obj_t *pressureLabel = nullptr;
+    lv_obj_t *temperatureLabel = nullptr;
 
-    lv_obj_t *pressureLabel =
-        nullptr;
-
-    lv_obj_t *temperatureLabel =
-        nullptr;
-
-    switch (sensorIndex) {
-
-        case 0:
-            nameLabel =
-                ui_uiLabelFLName;
-
-            pressureLabel =
-                ui_uiLabelFLPressure;
-
-            temperatureLabel =
-                ui_uiLabelFLTemp;
+    switch (wheelIndex) {
+        case TPMS_WHEEL_FL:
+            pressureLabel = ui_uiLabelFLPressure;
+            temperatureLabel = ui_uiLabelFLTemp;
             break;
-
-        case 1:
-            nameLabel =
-                ui_uiLabelFRName;
-
-            pressureLabel =
-                ui_uiLabelFRPressure;
-
-            temperatureLabel =
-                ui_uiLabelFRTemp;
+        case TPMS_WHEEL_FR:
+            pressureLabel = ui_uiLabelFRPressure;
+            temperatureLabel = ui_uiLabelFRTemp;
             break;
-
-        case 2:
-            nameLabel =
-                ui_uiLabelRLName;
-
-            pressureLabel =
-                ui_uiLabelRLPressure;
-
-            temperatureLabel =
-                ui_uiLabelRLTemp;
+        case TPMS_WHEEL_RL:
+            pressureLabel = ui_uiLabelRLPressure;
+            temperatureLabel = ui_uiLabelRLTemp;
             break;
-
-        case 3:
-            nameLabel =
-                ui_uiLabelRRName;
-
-            pressureLabel =
-                ui_uiLabelRRPressure;
-
-            temperatureLabel =
-                ui_uiLabelRRTemp;
+        case TPMS_WHEEL_RR:
+            pressureLabel = ui_uiLabelRRPressure;
+            temperatureLabel = ui_uiLabelRRTemp;
             break;
-
         default:
             return;
     }
 
-
-    // まだ車輪位置を決めていないので、
-    // FL/FR/RL/RRの代わりにセンサーIDを表示する。
-    if (nameLabel != nullptr &&
-        sensorId != nullptr) {
-
-        lv_label_set_text(
-            nameLabel,
-            sensorId
-        );
-    }
-
-
     if (pressureLabel != nullptr) {
-
         char pressureText[24];
-
-        snprintf(
-            pressureText,
-            sizeof(pressureText),
-            "%.2f bar",
-            pressureBar
-        );
-
-        lv_label_set_text(
-            pressureLabel,
-            pressureText
-        );
+        snprintf(pressureText, sizeof(pressureText), "%.2f bar", pressureBar);
+        lv_label_set_text(pressureLabel, pressureText);
     }
-
 
     if (temperatureLabel != nullptr) {
-
         char temperatureText[24];
-
-        snprintf(
-            temperatureText,
-            sizeof(temperatureText),
-            "%.1f \xC2\xB0" "C",
-            temperatureC
-        );
-
-        lv_label_set_text(
-            temperatureLabel,
-            temperatureText
-        );
+        snprintf(temperatureText, sizeof(temperatureText), "%.1f °C", temperatureC);
+        lv_label_set_text(temperatureLabel, temperatureText);
     }
 }
 
+bool displayConsumeTpmsSettingsSave(TpmsAssignments &assignments)
+{
+    if (!settingsSaveRequested) return false;
+
+    settingsSaveRequested = false;
+    assignments = pendingAssignments;
+    return true;
+}
 
 bool displayConsumeSyncRequest()
 {

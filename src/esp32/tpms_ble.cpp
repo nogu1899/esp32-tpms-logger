@@ -1,4 +1,5 @@
 #include "tpms_ble.h"
+#include "tpms_config.h"
 
 #include <Arduino.h>
 #include <NimBLEDevice.h>
@@ -56,25 +57,13 @@ constexpr uint32_t SCAN_RETRY_INTERVAL_MS =
 // First, verify all four sensors on the ESP32.
 // ==================================================
 
-constexpr uint8_t SENSOR_COUNT =
-    4;
-
 const uint8_t KNOWN_SENSOR_MACS[
-    SENSOR_COUNT
+    TPMS_SENSOR_COUNT
 ][6] = {
     {0x5B, 0xB9, 0x33, 0x11, 0x11, 0x11},
     {0x5B, 0x52, 0x1B, 0x11, 0x11, 0x11},
     {0x5B, 0x54, 0x62, 0x11, 0x11, 0x11},
     {0x5B, 0xE0, 0x2B, 0x11, 0x11, 0x11},
-};
-
-const char *const SENSOR_IDS[
-    SENSOR_COUNT
-] = {
-    "5BB933",
-    "5B521B",
-    "5B5462",
-    "5BE02B",
 };
 
 
@@ -148,19 +137,19 @@ volatile uint32_t debugLastAdvertisementAtMs =
 // ==================================================
 
 bool sensorSeen[
-    SENSOR_COUNT
+    TPMS_SENSOR_COUNT
 ] = {};
 
 uint8_t lastPressureRaw[
-    SENSOR_COUNT
+    TPMS_SENSOR_COUNT
 ] = {};
 
 uint8_t lastTemperatureRaw[
-    SENSOR_COUNT
+    TPMS_SENSOR_COUNT
 ] = {};
 
 uint32_t lastPublishedAt[
-    SENSOR_COUNT
+    TPMS_SENSOR_COUNT
 ] = {};
 
 
@@ -172,7 +161,7 @@ int findSensorIndex(
     const uint8_t mac[6])
 {
     for (uint8_t i = 0;
-         i < SENSOR_COUNT;
+         i < TPMS_SENSOR_COUNT;
          ++i) {
 
         if (std::memcmp(
@@ -417,7 +406,7 @@ bool decodeAdvertisement(
         reading.sensorId,
         sizeof(reading.sensorId),
         "%s",
-        SENSOR_IDS[sensorIndex]
+        TPMS_SENSOR_IDS[sensorIndex]
     );
 
     formatMac(
