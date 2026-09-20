@@ -45,3 +45,10 @@ constexpr uint32_t BLE_SCAN_TIME_MS = 8000;
 // ==================================================
 
 constexpr int LVGL_DRAW_BUFFER_LINES = 40;
+
+// ==================================================
+// Time zone
+// ==================================================
+
+// Japan Standard Time = UTC + 9 hours
+constexpr int JST_OFFSET_HOURS = 9;

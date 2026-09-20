@@ -9,12 +9,14 @@
 #include <freertos/FreeRTOS.h>
 
 #include "app_config.h"
-#include "nmea_parser.h"
 
 namespace {
 
-NimBLEScan *bleScan = nullptr;
-NimBLEClient *raceBoxClient = nullptr;
+NimBLEScan *bleScan =
+    nullptr;
+
+NimBLEClient *raceBoxClient =
+    nullptr;
 
 const NimBLEAdvertisedDevice *raceBoxDevice =
     nullptr;
@@ -22,36 +24,201 @@ const NimBLEAdvertisedDevice *raceBoxDevice =
 NimBLERemoteCharacteristic *raceBoxTxCharacteristic =
     nullptr;
 
-volatile bool raceBoxFoundEvent = false;
-volatile bool scanEndedEvent = false;
-volatile bool disconnectedEvent = false;
+// ==================================================
+// BLE callback -> loop event flags
+// ==================================================
 
-bool bleScanning = false;
-bool raceBoxFoundThisScan = false;
+volatile bool raceBoxFoundEvent =
+    false;
+
+volatile bool scanEndedEvent =
+    false;
+
+volatile bool disconnectedEvent =
+    false;
+
+bool bleScanning =
+    false;
+
+bool raceBoxFoundThisScan =
+    false;
 
 RaceBoxState state =
     RaceBoxState::Idle;
 
-constexpr std::size_t BLE_RX_BUFFER_SIZE = 160;
+// ==================================================
+// BLE RX Ring Buffer
+//
+// Notification = NMEA 1文、とは限らないため、
+// BLEパケット境界に依存しないストリームとして扱う。
+// ==================================================
 
-char bleRxBuffer[
-    BLE_RX_BUFFER_SIZE
+constexpr std::size_t RX_RING_SIZE =
+    2048;
+
+uint8_t rxRing[
+    RX_RING_SIZE
 ];
 
-std::size_t bleRxLength = 0;
+std::size_t rxHead = 0;
+std::size_t rxTail = 0;
 
-volatile bool bleRxEvent = false;
-
-portMUX_TYPE bleRxMux =
+portMUX_TYPE rxMux =
     portMUX_INITIALIZER_UNLOCKED;
 
-char latestNmeaHeader[16] = {};
-bool nmeaHeaderReady = false;
+// ==================================================
+// NMEA line assembler
+// ==================================================
 
-void setState(RaceBoxState newState)
+constexpr std::size_t NMEA_LINE_SIZE =
+    192;
+
+char nmeaLine[
+    NMEA_LINE_SIZE
+];
+
+std::size_t nmeaLineLength =
+    0;
+
+char latestRmcSentence[
+    NMEA_LINE_SIZE
+];
+
+bool rmcSentenceReady =
+    false;
+
+void setState(
+    RaceBoxState newState)
 {
-    state = newState;
+    state =
+        newState;
 }
+
+void clearRxStream()
+{
+    portENTER_CRITICAL(
+        &rxMux
+    );
+
+    rxHead = 0;
+    rxTail = 0;
+
+    portEXIT_CRITICAL(
+        &rxMux
+    );
+
+    nmeaLineLength = 0;
+
+    latestRmcSentence[0] =
+        '\0';
+
+    rmcSentenceReady =
+        false;
+}
+
+bool isRmcSentence(
+    const char *sentence)
+{
+    if (sentence == nullptr) {
+        return false;
+    }
+
+    // "$" + 2文字talker ID + "RMC,"
+    // GP/GN/GL/GA等を許容
+    return
+        sentence[0] == '$' &&
+        sentence[1] != '\0' &&
+        sentence[2] != '\0' &&
+        sentence[3] == 'R' &&
+        sentence[4] == 'M' &&
+        sentence[5] == 'C' &&
+        sentence[6] == ',';
+}
+
+void publishCompletedLine()
+{
+    if (nmeaLineLength == 0) {
+        return;
+    }
+
+    // 末尾のCRを除去
+    while (nmeaLineLength > 0 &&
+           nmeaLine[
+               nmeaLineLength - 1
+           ] == '\r') {
+
+        --nmeaLineLength;
+    }
+
+    nmeaLine[nmeaLineLength] =
+        '\0';
+
+    if (isRmcSentence(
+            nmeaLine)) {
+
+        std::strncpy(
+            latestRmcSentence,
+            nmeaLine,
+            sizeof(latestRmcSentence) - 1
+        );
+
+        latestRmcSentence[
+            sizeof(latestRmcSentence) - 1
+        ] = '\0';
+
+        rmcSentenceReady =
+            true;
+    }
+}
+
+void processStreamByte(
+    char c)
+{
+    // '$' が来たら新しいNMEA文の開始として再同期
+    if (c == '$') {
+
+        nmeaLineLength = 0;
+
+        nmeaLine[
+            nmeaLineLength++
+        ] = c;
+
+        return;
+    }
+
+    // '$' をまだ見ていない
+    if (nmeaLineLength == 0) {
+        return;
+    }
+
+    if (c == '\n') {
+
+        publishCompletedLine();
+
+        nmeaLineLength = 0;
+
+        return;
+    }
+
+    if (nmeaLineLength <
+        NMEA_LINE_SIZE - 1) {
+
+        nmeaLine[
+            nmeaLineLength++
+        ] = c;
+    }
+    else {
+        // 異常に長い文は破棄して次の'$'待ち
+        nmeaLineLength = 0;
+    }
+}
+
+// ==================================================
+// Notify callback
+//
+// BLE callback内ではLVGLやNMEA解析をしない。
+// Ring Bufferへバイト列を積むだけ。
+// ==================================================
 
 void raceBoxNotifyCallback(
     NimBLERemoteCharacteristic *characteristic,
@@ -62,37 +229,42 @@ void raceBoxNotifyCallback(
     (void)characteristic;
     (void)isNotify;
 
-    std::size_t copyLength =
-        length;
+    portENTER_CRITICAL(
+        &rxMux
+    );
 
-    if (copyLength >= BLE_RX_BUFFER_SIZE) {
-        copyLength =
-            BLE_RX_BUFFER_SIZE - 1;
+    for (std::size_t i = 0;
+         i < length;
+         ++i) {
+
+        const std::size_t nextHead =
+            (rxHead + 1) %
+            RX_RING_SIZE;
+
+        // Full:
+        // 古い1byteを捨てて新しいデータを優先
+        if (nextHead == rxTail) {
+
+            rxTail =
+                (rxTail + 1) %
+                RX_RING_SIZE;
+        }
+
+        rxRing[rxHead] =
+            data[i];
+
+        rxHead =
+            nextHead;
     }
 
-    portENTER_CRITICAL(
-        &bleRxMux
-    );
-
-    memcpy(
-        bleRxBuffer,
-        data,
-        copyLength
-    );
-
-    bleRxBuffer[copyLength] =
-        '\0';
-
-    bleRxLength =
-        copyLength;
-
-    bleRxEvent =
-        true;
-
     portEXIT_CRITICAL(
-        &bleRxMux
+        &rxMux
     );
 }
+
+// ==================================================
+// BLE Client callbacks
+// ==================================================
 
 class RaceBoxClientCallbacks :
     public NimBLEClientCallbacks
@@ -117,6 +289,10 @@ class RaceBoxClientCallbacks :
 
 RaceBoxClientCallbacks
     raceBoxClientCallbacks;
+
+// ==================================================
+// BLE Scan callbacks
+// ==================================================
 
 class RaceBoxScanCallbacks :
     public NimBLEScanCallbacks
@@ -163,6 +339,10 @@ class RaceBoxScanCallbacks :
 RaceBoxScanCallbacks
     raceBoxScanCallbacks;
 
+// ==================================================
+// Connect / Subscribe
+// ==================================================
+
 bool connectRaceBox()
 {
     if (raceBoxDevice == nullptr) {
@@ -197,11 +377,8 @@ bool connectRaceBox()
             raceBoxDevice
         );
 
-    if (!result) {
-        return false;
-    }
-
     return
+        result &&
         raceBoxClient->isConnected();
 }
 
@@ -223,9 +400,11 @@ bool subscribeRaceBoxTx()
         );
 
     if (service == nullptr) {
+
         setState(
             RaceBoxState::ServiceError
         );
+
         return false;
     }
 
@@ -242,7 +421,8 @@ bool subscribeRaceBoxTx()
         nullptr) {
 
         setState(
-            RaceBoxState::TxCharacteristicError
+            RaceBoxState::
+                TxCharacteristicError
         );
 
         return false;
@@ -252,7 +432,8 @@ bool subscribeRaceBoxTx()
         RaceBoxState::Subscribing
     );
 
-    bool subscribed = false;
+    bool subscribed =
+        false;
 
     if (raceBoxTxCharacteristic
             ->canNotify()) {
@@ -264,8 +445,9 @@ bool subscribeRaceBoxTx()
                     raceBoxNotifyCallback
                 );
     }
-    else if (raceBoxTxCharacteristic
-                 ->canIndicate()) {
+    else if (
+        raceBoxTxCharacteristic
+            ->canIndicate()) {
 
         subscribed =
             raceBoxTxCharacteristic
@@ -275,16 +457,20 @@ bool subscribeRaceBoxTx()
                 );
     }
     else {
+
         setState(
             RaceBoxState::SubscribeError
         );
+
         return false;
     }
 
     if (!subscribed) {
+
         setState(
             RaceBoxState::SubscribeError
         );
+
         return false;
     }
 
@@ -295,76 +481,49 @@ bool subscribeRaceBoxTx()
     return true;
 }
 
-void processBleRx()
+void processRxStream()
 {
-    if (!bleRxEvent) {
-        return;
-    }
+    uint8_t localBuffer[256];
 
-    char localBuffer[
-        BLE_RX_BUFFER_SIZE
-    ];
+    while (true) {
 
-    std::size_t localLength = 0;
+        std::size_t count =
+            0;
 
-    portENTER_CRITICAL(
-        &bleRxMux
-    );
-
-    localLength =
-        bleRxLength;
-
-    if (localLength >=
-        BLE_RX_BUFFER_SIZE) {
-
-        localLength =
-            BLE_RX_BUFFER_SIZE - 1;
-    }
-
-    memcpy(
-        localBuffer,
-        bleRxBuffer,
-        localLength
-    );
-
-    localBuffer[localLength] =
-        '\0';
-
-    bleRxEvent =
-        false;
-
-    portEXIT_CRITICAL(
-        &bleRxMux
-    );
-
-    setState(
-        RaceBoxState::BleDataReceived
-    );
-
-    char header[16];
-
-    if (nmeaFindHeader(
-            localBuffer,
-            localLength,
-            header,
-            sizeof(header))) {
-
-        strncpy(
-            latestNmeaHeader,
-            header,
-            sizeof(latestNmeaHeader) - 1
+        portENTER_CRITICAL(
+            &rxMux
         );
 
-        latestNmeaHeader[
-            sizeof(latestNmeaHeader) - 1
-        ] = '\0';
+        while (rxTail != rxHead &&
+               count <
+               sizeof(localBuffer)) {
 
-        nmeaHeaderReady =
-            true;
+            localBuffer[count++] =
+                rxRing[rxTail];
 
-        setState(
-            RaceBoxState::NmeaReceived
+            rxTail =
+                (rxTail + 1) %
+                RX_RING_SIZE;
+        }
+
+        portEXIT_CRITICAL(
+            &rxMux
         );
+
+        if (count == 0) {
+            break;
+        }
+
+        for (std::size_t i = 0;
+             i < count;
+             ++i) {
+
+            processStreamByte(
+                static_cast<char>(
+                    localBuffer[i]
+                )
+            );
+        }
     }
 }
 
@@ -378,9 +537,11 @@ bool raceboxBleBegin()
         NimBLEDevice::getScan();
 
     if (bleScan == nullptr) {
+
         setState(
             RaceBoxState::InitError
         );
+
         return false;
     }
 
@@ -401,6 +562,8 @@ bool raceboxBleBegin()
         100
     );
 
+    clearRxStream();
+
     setState(
         RaceBoxState::Idle
     );
@@ -414,20 +577,27 @@ void raceboxBleStartScan()
         return;
     }
 
+    // 既に接続・Subscribe済みなら、
+    // 新たなscanは不要。次のRMCを待つ。
     if (raceBoxClient != nullptr &&
-        raceBoxClient->isConnected()) {
+        raceBoxClient->isConnected() &&
+        raceBoxTxCharacteristic != nullptr) {
+
+        clearRxStream();
 
         setState(
-            RaceBoxState::Connected
+            RaceBoxState::WaitingNmea
         );
 
         return;
     }
 
     if (bleScan == nullptr) {
+
         setState(
             RaceBoxState::InitError
         );
+
         return;
     }
 
@@ -451,11 +621,7 @@ void raceboxBleStartScan()
     raceBoxFoundThisScan =
         false;
 
-    nmeaHeaderReady =
-        false;
-
-    latestNmeaHeader[0] =
-        '\0';
+    clearRxStream();
 
     bleScanning =
         true;
@@ -512,7 +678,9 @@ void raceboxBleLoop()
             RaceBoxState::Connected
         );
 
-        subscribeRaceBoxTx();
+        if (!subscribeRaceBoxTx()) {
+            return;
+        }
     }
 
     if (scanEndedEvent) {
@@ -531,7 +699,7 @@ void raceboxBleLoop()
         }
     }
 
-    processBleRx();
+    processRxStream();
 
     if (disconnectedEvent) {
 
@@ -541,11 +709,7 @@ void raceboxBleLoop()
         raceBoxTxCharacteristic =
             nullptr;
 
-        nmeaHeaderReady =
-            false;
-
-        latestNmeaHeader[0] =
-            '\0';
+        clearRxStream();
 
         setState(
             RaceBoxState::Disconnected
@@ -585,13 +749,7 @@ const char *raceboxBleStateText(
             return "Subscribing...";
 
         case RaceBoxState::WaitingNmea:
-            return "Waiting NMEA...";
-
-        case RaceBoxState::BleDataReceived:
-            return "BLE RX";
-
-        case RaceBoxState::NmeaReceived:
-            return "NMEA RX";
+            return "Waiting GPS...";
 
         case RaceBoxState::NotFound:
             return "RaceBox not found";
@@ -605,7 +763,8 @@ const char *raceboxBleStateText(
         case RaceBoxState::ServiceError:
             return "Service ERROR";
 
-        case RaceBoxState::TxCharacteristicError:
+        case RaceBoxState::
+            TxCharacteristicError:
             return "TX Char ERROR";
 
         case RaceBoxState::SubscribeError:
@@ -621,20 +780,20 @@ const char *raceboxBleStateText(
     return "BLE ?";
 }
 
-bool raceboxBleConsumeNmeaHeader(
+bool raceboxBleConsumeRmcSentence(
     char *buffer,
     std::size_t bufferSize)
 {
-    if (!nmeaHeaderReady ||
+    if (!rmcSentenceReady ||
         buffer == nullptr ||
         bufferSize == 0) {
 
         return false;
     }
 
-    strncpy(
+    std::strncpy(
         buffer,
-        latestNmeaHeader,
+        latestRmcSentence,
         bufferSize - 1
     );
 
@@ -642,7 +801,7 @@ bool raceboxBleConsumeNmeaHeader(
         bufferSize - 1
     ] = '\0';
 
-    nmeaHeaderReady =
+    rmcSentenceReady =
         false;
 
     return true;

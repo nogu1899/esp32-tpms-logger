@@ -36,19 +36,27 @@ Arduino_GFX *gfx = new Arduino_ST7796(
     LCD_PHYS_HEIGHT
 );
 
-// 重要:
-// NimBLE等を追加してリンク配置が変わっても、LVGL描画バッファが
-// 必ずLVGL要求の境界に配置されるようにする。
+// ==================================================
+// IMPORTANT
+//
+// NimBLE等を追加してリンク配置が変わっても、
+// LVGL描画バッファが必ず要求境界に配置されるようにする。
+// この alignas() は外さない。
+// ==================================================
+
 alignas(LV_DRAW_BUF_ALIGN)
 static uint8_t drawBuf[
-    SCREEN_WIDTH * LVGL_DRAW_BUFFER_LINES * 2
+    SCREEN_WIDTH *
+    LVGL_DRAW_BUFFER_LINES *
+    2
 ];
 
 volatile bool syncRequested = false;
 
 void lcdReset()
 {
-    // WaveshareのLCD RESETはTCA9554 Port 1経由
+    // Waveshare LCD RESET:
+    // TCA9554 Port 1
     tca.write1(1, 1);
     delay(10);
 
@@ -91,15 +99,18 @@ void touchReadCb(
     int16_t y[1];
 
     if (!touch.getPoint(x, y, 1)) {
-        data->state = LV_INDEV_STATE_RELEASED;
+        data->state =
+            LV_INDEV_STATE_RELEASED;
         return;
     }
 
     const int16_t rawX = x[0];
     const int16_t rawY = y[0];
 
-    // 物理LCD 320x480 -> 横画面 480x320
-    int16_t screenX = rawY;
+    // Physical 320x480 -> landscape 480x320
+    int16_t screenX =
+        rawY;
+
     int16_t screenY =
         (LCD_PHYS_WIDTH - 1) - rawX;
 
@@ -117,14 +128,22 @@ void touchReadCb(
         screenY = SCREEN_HEIGHT - 1;
     }
 
-    data->state = LV_INDEV_STATE_PRESSED;
-    data->point.x = screenX;
-    data->point.y = screenY;
+    data->state =
+        LV_INDEV_STATE_PRESSED;
+
+    data->point.x =
+        screenX;
+
+    data->point.y =
+        screenY;
 }
 
-void syncButtonEventCb(lv_event_t *event)
+void syncButtonEventCb(
+    lv_event_t *event)
 {
-    if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
+    if (lv_event_get_code(event) ==
+        LV_EVENT_CLICKED) {
+
         syncRequested = true;
     }
 }
@@ -133,10 +152,11 @@ void syncButtonEventCb(lv_event_t *event)
 
 bool displayBegin()
 {
-    // Wire.begin() は main.cpp で先に実行しておく
+    // Wire.begin() は main.cpp で実行済み
 
     tca.begin();
     tca.pinMode1(1, OUTPUT);
+
     lcdReset();
 
     touch.begin(
@@ -146,12 +166,20 @@ bool displayBegin()
 
     gfx->begin();
     gfx->setRotation(1);
+
     gfx->fillScreen(
         gfx->color565(0, 0, 0)
     );
 
-    pinMode(GFX_BL, OUTPUT);
-    digitalWrite(GFX_BL, HIGH);
+    pinMode(
+        GFX_BL,
+        OUTPUT
+    );
+
+    digitalWrite(
+        GFX_BL,
+        HIGH
+    );
 
     lv_init();
 
@@ -223,7 +251,8 @@ void displayLoop()
     lv_timer_handler();
 }
 
-void displaySetStatus(const char *text)
+void displaySetStatus(
+    const char *text)
 {
     if (ui_uiLabelStatus != nullptr) {
         lv_label_set_text(
@@ -233,7 +262,8 @@ void displaySetStatus(const char *text)
     }
 }
 
-void displaySetDateTime(const std::tm &timeInfo)
+void displaySetDateTime(
+    const std::tm &timeInfo)
 {
     if (ui_uiLabelTime == nullptr) {
         return;

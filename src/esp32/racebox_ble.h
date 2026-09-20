@@ -12,8 +12,7 @@ enum class RaceBoxState
     FindingTx,
     Subscribing,
     WaitingNmea,
-    BleDataReceived,
-    NmeaReceived,
+
     NotFound,
     ScanStartError,
     ConnectError,
@@ -30,11 +29,15 @@ void raceboxBleLoop();
 void raceboxBleStartScan();
 
 RaceBoxState raceboxBleGetState();
-const char *raceboxBleStateText(RaceBoxState state);
 
-// 新しいNMEAヘッダを1回だけ取得。
-// 例: "$GPRMC"
-bool raceboxBleConsumeNmeaHeader(
+const char *raceboxBleStateText(
+    RaceBoxState state
+);
+
+// 完全なRMCセンテンスを1文取得する。
+// BLE notificationの境界とは無関係に、
+// \r/\n まで組み立てた文だけを返す。
+bool raceboxBleConsumeRmcSentence(
     char *buffer,
     std::size_t bufferSize
 );
