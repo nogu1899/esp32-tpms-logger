@@ -290,6 +290,122 @@ void displaySetDateTime(
     );
 }
 
+
+void displaySetTpmsReading(
+    uint8_t sensorIndex,
+    const char *sensorId,
+    float pressureBar,
+    float temperatureC)
+{
+    lv_obj_t *nameLabel =
+        nullptr;
+
+    lv_obj_t *pressureLabel =
+        nullptr;
+
+    lv_obj_t *temperatureLabel =
+        nullptr;
+
+    switch (sensorIndex) {
+
+        case 0:
+            nameLabel =
+                ui_uiLabelFLName;
+
+            pressureLabel =
+                ui_uiLabelFLPressure;
+
+            temperatureLabel =
+                ui_uiLabelFLTemp;
+            break;
+
+        case 1:
+            nameLabel =
+                ui_uiLabelFRName;
+
+            pressureLabel =
+                ui_uiLabelFRPressure;
+
+            temperatureLabel =
+                ui_uiLabelFRTemp;
+            break;
+
+        case 2:
+            nameLabel =
+                ui_uiLabelRLName;
+
+            pressureLabel =
+                ui_uiLabelRLPressure;
+
+            temperatureLabel =
+                ui_uiLabelRLTemp;
+            break;
+
+        case 3:
+            nameLabel =
+                ui_uiLabelRRName;
+
+            pressureLabel =
+                ui_uiLabelRRPressure;
+
+            temperatureLabel =
+                ui_uiLabelRRTemp;
+            break;
+
+        default:
+            return;
+    }
+
+
+    // まだ車輪位置を決めていないので、
+    // FL/FR/RL/RRの代わりにセンサーIDを表示する。
+    if (nameLabel != nullptr &&
+        sensorId != nullptr) {
+
+        lv_label_set_text(
+            nameLabel,
+            sensorId
+        );
+    }
+
+
+    if (pressureLabel != nullptr) {
+
+        char pressureText[24];
+
+        snprintf(
+            pressureText,
+            sizeof(pressureText),
+            "%.2f bar",
+            pressureBar
+        );
+
+        lv_label_set_text(
+            pressureLabel,
+            pressureText
+        );
+    }
+
+
+    if (temperatureLabel != nullptr) {
+
+        char temperatureText[24];
+
+        snprintf(
+            temperatureText,
+            sizeof(temperatureText),
+            "%.1f \xC2\xB0" "C",
+            temperatureC
+        );
+
+        lv_label_set_text(
+            temperatureLabel,
+            temperatureText
+        );
+    }
+}
+
+
 bool displayConsumeSyncRequest()
 {
     if (!syncRequested) {

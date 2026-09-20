@@ -606,6 +606,25 @@ void raceboxBleStartScan()
         return;
     }
 
+    // TPMS側と同じNimBLE scannerを共有しているため、
+    // RaceBox scan開始時にcallbackとscan設定を必ず取り戻す。
+    bleScan->setScanCallbacks(
+        &raceBoxScanCallbacks,
+        false
+    );
+
+    bleScan->setActiveScan(
+        true
+    );
+
+    bleScan->setInterval(
+        100
+    );
+
+    bleScan->setWindow(
+        100
+    );
+
     raceBoxDevice =
         nullptr;
 

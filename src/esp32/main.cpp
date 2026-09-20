@@ -10,6 +10,7 @@
 #include "nmea_parser.h"
 #include "racebox_ble.h"
 #include "rtc_clock.h"
+#include "tpms_ble.h"
 
 namespace {
 
@@ -18,6 +19,13 @@ bool rtcReady =
 
 uint32_t lastRtcUpdate =
     0;
+
+
+uint32_t lastTpmsDebugPrint =
+    0;
+
+constexpr uint32_t TPMS_DEBUG_PRINT_INTERVAL_MS =
+    2000;
 
 RaceBoxState lastRaceBoxState =
     RaceBoxState::Idle;
@@ -173,6 +181,9 @@ void updateRaceBoxStatus()
 
         rtcSyncPending =
             false;
+
+        // RaceBox処理が終わったのでTPMS scanを戻す。
+        tpmsBleResume();
     }
 
     lastRaceBoxState =
@@ -315,11 +326,136 @@ void processRaceBoxRmc()
             "BLE disconnect ERROR"
         );
 
+        // RaceBox処理は終了したのでTPMS scanは再開する。
+        tpmsBleResume();
+
         return;
     }
 
+    // RaceBox切断直後はcontrollerが一時的にbusyでも、
+    // tpmsBleLoop()が自動再試行する。
+    tpmsBleResume();
+
     // 成功表示を3秒出してからReadyへ戻す
     showRtcSyncedTemporarily();
+}
+
+
+// ==================================================
+// TPMS debug output
+//
+// First stage:
+//   - receive all four known sensors
+//   - decode pressure / temperature
+//   - print to Serial
+//
+// Wheel assignment (FL/FR/RL/RR) is intentionally
+// left for the next step.
+// ==================================================
+
+void printTpmsReading(
+    const TpmsReading &reading)
+{
+    Serial.printf(
+        "[TPMS] ID=%s MAC=%s P=%.3f bar (%.1f psi) T=%.1f C RSSI=%d raw=",
+        reading.sensorId,
+        reading.mac,
+        reading.pressureBar,
+        reading.pressurePsi,
+        reading.temperatureC,
+        reading.rssi
+    );
+
+    for (uint8_t i = 0;
+         i < reading.payloadLength;
+         ++i) {
+
+        Serial.printf(
+            "%02X",
+            reading.payload[i]
+        );
+
+        if (i + 1 <
+            reading.payloadLength) {
+
+            Serial.print(' ');
+        }
+    }
+
+    Serial.println();
+}
+
+
+void processTpmsReadings()
+{
+    TpmsReading reading;
+
+    while (tpmsBleConsumeReading(
+            reading)) {
+
+        printTpmsReading(
+            reading
+        );
+
+        // BLE callbackではLVGLを触らず、
+        // main loop側でUIを更新する。
+        displaySetTpmsReading(
+            reading.sensorIndex,
+            reading.sensorId,
+            reading.pressureBar,
+            reading.temperatureC
+        );
+    }
+}
+
+
+// ==================================================
+// Temporary TPMS scanner diagnostics
+// ==================================================
+
+void printTpmsDebugStats()
+{
+    const uint32_t now =
+        millis();
+
+    if (now -
+        lastTpmsDebugPrint <
+        TPMS_DEBUG_PRINT_INTERVAL_MS) {
+
+        return;
+    }
+
+    lastTpmsDebugPrint =
+        now;
+
+    TpmsBleDebugStats stats{};
+
+    tpmsBleGetDebugStats(
+        stats
+    );
+
+    Serial.printf(
+        "[TPMS DBG] scan=%s adv=%lu mfg=%lu ac=%lu known=%lu lastRSSI=%d age=%lums\n",
+        stats.scanning ? "ON" : "OFF",
+        static_cast<unsigned long>(
+            stats.advertisementCount
+        ),
+        static_cast<unsigned long>(
+            stats.manufacturerDataCount
+        ),
+        static_cast<unsigned long>(
+            stats.manufacturer00AcCount
+        ),
+        static_cast<unsigned long>(
+            stats.knownSensorCount
+        ),
+        stats.lastRssi,
+        static_cast<unsigned long>(
+            stats.lastAdvertisementAtMs == 0
+                ? 0
+                : now - stats.lastAdvertisementAtMs
+        )
+    );
 }
 
 } // namespace
@@ -331,6 +467,15 @@ void processRaceBoxRmc()
 
 void setup()
 {
+    Serial.begin(
+        115200
+    );
+
+    Serial.println();
+    Serial.println(
+        "[BOOT] ESP32 TPMS logger started"
+    );
+
     // LCD / Touch / RTCが共有するI2C
     Wire.begin(
         I2C_SDA,
@@ -388,6 +533,21 @@ void setup()
     }
 
 
+    // ==================================================
+    // TPMS BLE
+    //
+    // RaceBox側がNimBLEDevice::init()を担当するため、
+    // raceboxBleBegin()の後で開始する。
+    // ==================================================
+
+    if (!tpmsBleBegin()) {
+
+        displaySetStatus(
+            "TPMS BLE ERROR"
+        );
+    }
+
+
     lastRaceBoxState =
         raceboxBleGetState();
 }
@@ -423,6 +583,11 @@ void loop()
         rtcSyncPending =
             true;
 
+        // ESP32にはBLE scannerが1つなので、
+        // GPS同期中だけTPMSの連続scanを止めて
+        // RaceBox側へscannerを渡す。
+        tpmsBlePause();
+
         raceboxBleStartScan();
     }
 
@@ -436,6 +601,17 @@ void loop()
     updateRaceBoxStatus();
 
     processRaceBoxRmc();
+
+
+    // ==================================================
+    // TPMS
+    // ==================================================
+
+    tpmsBleLoop();
+
+    processTpmsReadings();
+
+    printTpmsDebugStats();
 
 
     // ==================================================
