@@ -14,10 +14,27 @@ extern "C" {
 extern void ui_Screen1_screen_init(void);
 extern void ui_Screen1_screen_destroy(void);
 extern lv_obj_t * ui_Screen1;
-extern lv_obj_t * ui_uiButtonSync;
+extern lv_obj_t * ui_uiLabelTitle;
 extern lv_obj_t * ui_uiLabelTime;
+extern lv_obj_t * ui_uiPanelFL;
+extern lv_obj_t * ui_uiLabelFLName;
+extern lv_obj_t * ui_uiLabelFLPressure;
+extern lv_obj_t * ui_uiLabelFLTemp;
+extern lv_obj_t * ui_uiPanelFR;
+extern lv_obj_t * ui_uiLabelFRName;
+extern lv_obj_t * ui_uiLabelFRPressure;
+extern lv_obj_t * ui_uiLabelFRTemp;
+extern lv_obj_t * ui_uiPanelRL;
+extern lv_obj_t * ui_uiLabelRLName;
+extern lv_obj_t * ui_uiLabelRLPressure;
+extern lv_obj_t * ui_uiLabelRLTemp;
+extern lv_obj_t * ui_uiPanelRR;
+extern lv_obj_t * ui_uiLabelRRName;
+extern lv_obj_t * ui_uiLabelRRPressure;
+extern lv_obj_t * ui_uiLabelRRTemp;
 extern lv_obj_t * ui_uiLabelStatus;
-extern lv_obj_t * ui_Sync_RaceBox;
+extern lv_obj_t * ui_uiButtonSync;
+extern lv_obj_t * ui_uiLabelSyncButton;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus

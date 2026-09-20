@@ -6,10 +6,27 @@
 #include "../ui.h"
 
 lv_obj_t * ui_Screen1 = NULL;
-lv_obj_t * ui_uiButtonSync = NULL;
+lv_obj_t * ui_uiLabelTitle = NULL;
 lv_obj_t * ui_uiLabelTime = NULL;
+lv_obj_t * ui_uiPanelFL = NULL;
+lv_obj_t * ui_uiLabelFLName = NULL;
+lv_obj_t * ui_uiLabelFLPressure = NULL;
+lv_obj_t * ui_uiLabelFLTemp = NULL;
+lv_obj_t * ui_uiPanelFR = NULL;
+lv_obj_t * ui_uiLabelFRName = NULL;
+lv_obj_t * ui_uiLabelFRPressure = NULL;
+lv_obj_t * ui_uiLabelFRTemp = NULL;
+lv_obj_t * ui_uiPanelRL = NULL;
+lv_obj_t * ui_uiLabelRLName = NULL;
+lv_obj_t * ui_uiLabelRLPressure = NULL;
+lv_obj_t * ui_uiLabelRLTemp = NULL;
+lv_obj_t * ui_uiPanelRR = NULL;
+lv_obj_t * ui_uiLabelRRName = NULL;
+lv_obj_t * ui_uiLabelRRPressure = NULL;
+lv_obj_t * ui_uiLabelRRTemp = NULL;
 lv_obj_t * ui_uiLabelStatus = NULL;
-lv_obj_t * ui_Sync_RaceBox = NULL;
+lv_obj_t * ui_uiButtonSync = NULL;
+lv_obj_t * ui_uiLabelSyncButton = NULL;
 // event funtions
 
 // build funtions
@@ -18,39 +35,303 @@ void ui_Screen1_screen_init(void)
 {
     ui_Screen1 = lv_obj_create(NULL);
     lv_obj_remove_flag(ui_Screen1, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_obj_set_style_bg_color(ui_Screen1, lv_color_hex(0x0C0F14), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_Screen1, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelTitle = lv_label_create(ui_Screen1);
+    lv_obj_set_width(ui_uiLabelTitle, 170);
+    lv_obj_set_height(ui_uiLabelTitle, 26);
+    lv_obj_set_x(ui_uiLabelTitle, -158);
+    lv_obj_set_y(ui_uiLabelTitle, -142);
+    lv_obj_set_align(ui_uiLabelTitle, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelTitle, "TPMS LOGGER");
+    lv_obj_set_style_text_color(ui_uiLabelTitle, lv_color_hex(0xE9EEF5), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelTitle, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelTitle, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelTitle, &lv_font_montserrat_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelTitle, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelTitle, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelTime = lv_label_create(ui_Screen1);
+    lv_obj_set_width(ui_uiLabelTime, 165);
+    lv_obj_set_height(ui_uiLabelTime, 36);
+    lv_obj_set_x(ui_uiLabelTime, 145);
+    lv_obj_set_y(ui_uiLabelTime, -140);
+    lv_obj_set_align(ui_uiLabelTime, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelTime, "----/--/--  --:--:--");
+    lv_obj_set_style_text_color(ui_uiLabelTime, lv_color_hex(0xBCC6D3), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelTime, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelTime, LV_TEXT_ALIGN_RIGHT, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelTime, &lv_font_montserrat_14, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelTime, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelTime, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiPanelFL = lv_obj_create(ui_Screen1);
+    lv_obj_set_width(ui_uiPanelFL, 220);
+    lv_obj_set_height(ui_uiPanelFL, 98);
+    lv_obj_set_x(ui_uiPanelFL, -120);
+    lv_obj_set_y(ui_uiPanelFL, -55);
+    lv_obj_set_align(ui_uiPanelFL, LV_ALIGN_CENTER);
+    lv_obj_remove_flag(ui_uiPanelFL, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_obj_set_style_radius(ui_uiPanelFL, 12, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiPanelFL, lv_color_hex(0x191D24), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiPanelFL, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_color(ui_uiPanelFL, lv_color_hex(0x3F4856), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_opa(ui_uiPanelFL, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(ui_uiPanelFL, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelFLName = lv_label_create(ui_uiPanelFL);
+    lv_obj_set_width(ui_uiLabelFLName, 42);
+    lv_obj_set_height(ui_uiLabelFLName, 22);
+    lv_obj_set_x(ui_uiLabelFLName, -88);
+    lv_obj_set_y(ui_uiLabelFLName, -34);
+    lv_obj_set_align(ui_uiLabelFLName, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelFLName, "FL");
+    lv_obj_set_style_text_color(ui_uiLabelFLName, lv_color_hex(0x52ADFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelFLName, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelFLName, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelFLName, &lv_font_montserrat_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelFLName, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelFLName, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelFLPressure = lv_label_create(ui_uiPanelFL);
+    lv_obj_set_width(ui_uiLabelFLPressure, 155);
+    lv_obj_set_height(ui_uiLabelFLPressure, 38);
+    lv_obj_set_x(ui_uiLabelFLPressure, 14);
+    lv_obj_set_y(ui_uiLabelFLPressure, -11);
+    lv_obj_set_align(ui_uiLabelFLPressure, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelFLPressure, "--.-- bar");
+    lv_obj_set_style_text_color(ui_uiLabelFLPressure, lv_color_hex(0xF5F7FA), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelFLPressure, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelFLPressure, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelFLPressure, &lv_font_montserrat_28, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelFLPressure, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelFLPressure, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelFLTemp = lv_label_create(ui_uiPanelFL);
+    lv_obj_set_width(ui_uiLabelFLTemp, 155);
+    lv_obj_set_height(ui_uiLabelFLTemp, 22);
+    lv_obj_set_x(ui_uiLabelFLTemp, 14);
+    lv_obj_set_y(ui_uiLabelFLTemp, 27);
+    lv_obj_set_align(ui_uiLabelFLTemp, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelFLTemp, "-- °C");
+    lv_obj_set_style_text_color(ui_uiLabelFLTemp, lv_color_hex(0xA5B1C0), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelFLTemp, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelFLTemp, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelFLTemp, &lv_font_montserrat_14, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelFLTemp, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelFLTemp, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiPanelFR = lv_obj_create(ui_Screen1);
+    lv_obj_set_width(ui_uiPanelFR, 220);
+    lv_obj_set_height(ui_uiPanelFR, 98);
+    lv_obj_set_x(ui_uiPanelFR, 120);
+    lv_obj_set_y(ui_uiPanelFR, -55);
+    lv_obj_set_align(ui_uiPanelFR, LV_ALIGN_CENTER);
+    lv_obj_remove_flag(ui_uiPanelFR, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_obj_set_style_radius(ui_uiPanelFR, 12, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiPanelFR, lv_color_hex(0x191D24), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiPanelFR, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_color(ui_uiPanelFR, lv_color_hex(0x3F4856), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_opa(ui_uiPanelFR, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(ui_uiPanelFR, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelFRName = lv_label_create(ui_uiPanelFR);
+    lv_obj_set_width(ui_uiLabelFRName, 42);
+    lv_obj_set_height(ui_uiLabelFRName, 22);
+    lv_obj_set_x(ui_uiLabelFRName, -88);
+    lv_obj_set_y(ui_uiLabelFRName, -34);
+    lv_obj_set_align(ui_uiLabelFRName, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelFRName, "FR");
+    lv_obj_set_style_text_color(ui_uiLabelFRName, lv_color_hex(0x52ADFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelFRName, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelFRName, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelFRName, &lv_font_montserrat_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelFRName, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelFRName, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelFRPressure = lv_label_create(ui_uiPanelFR);
+    lv_obj_set_width(ui_uiLabelFRPressure, 155);
+    lv_obj_set_height(ui_uiLabelFRPressure, 38);
+    lv_obj_set_x(ui_uiLabelFRPressure, 14);
+    lv_obj_set_y(ui_uiLabelFRPressure, -11);
+    lv_obj_set_align(ui_uiLabelFRPressure, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelFRPressure, "--.-- bar");
+    lv_obj_set_style_text_color(ui_uiLabelFRPressure, lv_color_hex(0xF5F7FA), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelFRPressure, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelFRPressure, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelFRPressure, &lv_font_montserrat_28, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelFRPressure, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelFRPressure, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelFRTemp = lv_label_create(ui_uiPanelFR);
+    lv_obj_set_width(ui_uiLabelFRTemp, 155);
+    lv_obj_set_height(ui_uiLabelFRTemp, 22);
+    lv_obj_set_x(ui_uiLabelFRTemp, 14);
+    lv_obj_set_y(ui_uiLabelFRTemp, 27);
+    lv_obj_set_align(ui_uiLabelFRTemp, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelFRTemp, "-- °C");
+    lv_obj_set_style_text_color(ui_uiLabelFRTemp, lv_color_hex(0xA5B1C0), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelFRTemp, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelFRTemp, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelFRTemp, &lv_font_montserrat_14, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelFRTemp, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelFRTemp, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiPanelRL = lv_obj_create(ui_Screen1);
+    lv_obj_set_width(ui_uiPanelRL, 220);
+    lv_obj_set_height(ui_uiPanelRL, 98);
+    lv_obj_set_x(ui_uiPanelRL, -120);
+    lv_obj_set_y(ui_uiPanelRL, 55);
+    lv_obj_set_align(ui_uiPanelRL, LV_ALIGN_CENTER);
+    lv_obj_remove_flag(ui_uiPanelRL, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_obj_set_style_radius(ui_uiPanelRL, 12, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiPanelRL, lv_color_hex(0x191D24), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiPanelRL, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_color(ui_uiPanelRL, lv_color_hex(0x3F4856), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_opa(ui_uiPanelRL, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(ui_uiPanelRL, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelRLName = lv_label_create(ui_uiPanelRL);
+    lv_obj_set_width(ui_uiLabelRLName, 42);
+    lv_obj_set_height(ui_uiLabelRLName, 22);
+    lv_obj_set_x(ui_uiLabelRLName, -88);
+    lv_obj_set_y(ui_uiLabelRLName, -34);
+    lv_obj_set_align(ui_uiLabelRLName, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelRLName, "RL");
+    lv_obj_set_style_text_color(ui_uiLabelRLName, lv_color_hex(0x52ADFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelRLName, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelRLName, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelRLName, &lv_font_montserrat_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelRLName, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelRLName, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelRLPressure = lv_label_create(ui_uiPanelRL);
+    lv_obj_set_width(ui_uiLabelRLPressure, 155);
+    lv_obj_set_height(ui_uiLabelRLPressure, 38);
+    lv_obj_set_x(ui_uiLabelRLPressure, 14);
+    lv_obj_set_y(ui_uiLabelRLPressure, -11);
+    lv_obj_set_align(ui_uiLabelRLPressure, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelRLPressure, "--.-- bar");
+    lv_obj_set_style_text_color(ui_uiLabelRLPressure, lv_color_hex(0xF5F7FA), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelRLPressure, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelRLPressure, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelRLPressure, &lv_font_montserrat_28, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelRLPressure, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelRLPressure, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelRLTemp = lv_label_create(ui_uiPanelRL);
+    lv_obj_set_width(ui_uiLabelRLTemp, 155);
+    lv_obj_set_height(ui_uiLabelRLTemp, 22);
+    lv_obj_set_x(ui_uiLabelRLTemp, 14);
+    lv_obj_set_y(ui_uiLabelRLTemp, 27);
+    lv_obj_set_align(ui_uiLabelRLTemp, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelRLTemp, "-- °C");
+    lv_obj_set_style_text_color(ui_uiLabelRLTemp, lv_color_hex(0xA5B1C0), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelRLTemp, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelRLTemp, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelRLTemp, &lv_font_montserrat_14, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelRLTemp, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelRLTemp, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiPanelRR = lv_obj_create(ui_Screen1);
+    lv_obj_set_width(ui_uiPanelRR, 220);
+    lv_obj_set_height(ui_uiPanelRR, 98);
+    lv_obj_set_x(ui_uiPanelRR, 120);
+    lv_obj_set_y(ui_uiPanelRR, 55);
+    lv_obj_set_align(ui_uiPanelRR, LV_ALIGN_CENTER);
+    lv_obj_remove_flag(ui_uiPanelRR, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_obj_set_style_radius(ui_uiPanelRR, 12, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiPanelRR, lv_color_hex(0x191D24), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiPanelRR, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_color(ui_uiPanelRR, lv_color_hex(0x3F4856), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_opa(ui_uiPanelRR, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(ui_uiPanelRR, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelRRName = lv_label_create(ui_uiPanelRR);
+    lv_obj_set_width(ui_uiLabelRRName, 42);
+    lv_obj_set_height(ui_uiLabelRRName, 22);
+    lv_obj_set_x(ui_uiLabelRRName, -88);
+    lv_obj_set_y(ui_uiLabelRRName, -34);
+    lv_obj_set_align(ui_uiLabelRRName, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelRRName, "RR");
+    lv_obj_set_style_text_color(ui_uiLabelRRName, lv_color_hex(0x52ADFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelRRName, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelRRName, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelRRName, &lv_font_montserrat_16, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelRRName, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelRRName, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelRRPressure = lv_label_create(ui_uiPanelRR);
+    lv_obj_set_width(ui_uiLabelRRPressure, 155);
+    lv_obj_set_height(ui_uiLabelRRPressure, 38);
+    lv_obj_set_x(ui_uiLabelRRPressure, 14);
+    lv_obj_set_y(ui_uiLabelRRPressure, -11);
+    lv_obj_set_align(ui_uiLabelRRPressure, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelRRPressure, "--.-- bar");
+    lv_obj_set_style_text_color(ui_uiLabelRRPressure, lv_color_hex(0xF5F7FA), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelRRPressure, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelRRPressure, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelRRPressure, &lv_font_montserrat_28, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelRRPressure, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelRRPressure, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelRRTemp = lv_label_create(ui_uiPanelRR);
+    lv_obj_set_width(ui_uiLabelRRTemp, 155);
+    lv_obj_set_height(ui_uiLabelRRTemp, 22);
+    lv_obj_set_x(ui_uiLabelRRTemp, 14);
+    lv_obj_set_y(ui_uiLabelRRTemp, 27);
+    lv_obj_set_align(ui_uiLabelRRTemp, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelRRTemp, "-- °C");
+    lv_obj_set_style_text_color(ui_uiLabelRRTemp, lv_color_hex(0xA5B1C0), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelRRTemp, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelRRTemp, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelRRTemp, &lv_font_montserrat_14, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelRRTemp, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelRRTemp, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
+
+    ui_uiLabelStatus = lv_label_create(ui_Screen1);
+    lv_obj_set_width(ui_uiLabelStatus, 320);
+    lv_obj_set_height(ui_uiLabelStatus, 28);
+    lv_obj_set_x(ui_uiLabelStatus, -55);
+    lv_obj_set_y(ui_uiLabelStatus, 137);
+    lv_obj_set_align(ui_uiLabelStatus, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelStatus, "Ready");
+    lv_obj_set_style_text_color(ui_uiLabelStatus, lv_color_hex(0xB1BECD), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelStatus, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelStatus, LV_TEXT_ALIGN_LEFT, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelStatus, &lv_font_montserrat_14, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelStatus, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelStatus, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
 
     ui_uiButtonSync = lv_button_create(ui_Screen1);
-    lv_obj_set_width(ui_uiButtonSync, 159);
-    lv_obj_set_height(ui_uiButtonSync, 50);
-    lv_obj_set_x(ui_uiButtonSync, -157);
-    lv_obj_set_y(ui_uiButtonSync, -76);
+    lv_obj_set_width(ui_uiButtonSync, 120);
+    lv_obj_set_height(ui_uiButtonSync, 42);
+    lv_obj_set_x(ui_uiButtonSync, 175);
+    lv_obj_set_y(ui_uiButtonSync, 137);
     lv_obj_set_align(ui_uiButtonSync, LV_ALIGN_CENTER);
     lv_obj_add_flag(ui_uiButtonSync, LV_OBJ_FLAG_SCROLL_ON_FOCUS);     /// Flags
     lv_obj_remove_flag(ui_uiButtonSync, LV_OBJ_FLAG_SCROLLABLE);      /// Flags
+    lv_obj_set_style_radius(ui_uiButtonSync, 10, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiButtonSync, lv_color_hex(0x2674C7), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiButtonSync, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_color(ui_uiButtonSync, lv_color_hex(0x519FED), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_opa(ui_uiButtonSync, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_border_width(ui_uiButtonSync, 1, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiButtonSync, lv_color_hex(0x1E5CA1), LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(ui_uiButtonSync, 255, LV_PART_MAIN | LV_STATE_PRESSED);
 
-    ui_uiLabelTime = lv_label_create(ui_Screen1);
-    lv_obj_set_width(ui_uiLabelTime, lv_pct(20));
-    lv_obj_set_height(ui_uiLabelTime, lv_pct(10));
-    lv_obj_set_x(ui_uiLabelTime, -8);
-    lv_obj_set_y(ui_uiLabelTime, -72);
-    lv_obj_set_align(ui_uiLabelTime, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_uiLabelTime, "text");
-
-    ui_uiLabelStatus = lv_label_create(ui_Screen1);
-    lv_obj_set_width(ui_uiLabelStatus, lv_pct(20));
-    lv_obj_set_height(ui_uiLabelStatus, lv_pct(10));
-    lv_obj_set_x(ui_uiLabelStatus, -8);
-    lv_obj_set_y(ui_uiLabelStatus, -14);
-    lv_obj_set_align(ui_uiLabelStatus, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_uiLabelStatus, "text");
-
-    ui_Sync_RaceBox = lv_label_create(ui_Screen1);
-    lv_obj_set_width(ui_Sync_RaceBox, LV_SIZE_CONTENT);   /// 1
-    lv_obj_set_height(ui_Sync_RaceBox, LV_SIZE_CONTENT);    /// 1
-    lv_obj_set_x(ui_Sync_RaceBox, -166);
-    lv_obj_set_y(ui_Sync_RaceBox, -78);
-    lv_obj_set_align(ui_Sync_RaceBox, LV_ALIGN_CENTER);
-    lv_label_set_text(ui_Sync_RaceBox, "Sync RaceBox");
+    ui_uiLabelSyncButton = lv_label_create(ui_uiButtonSync);
+    lv_obj_set_width(ui_uiLabelSyncButton, 100);
+    lv_obj_set_height(ui_uiLabelSyncButton, 22);
+    lv_obj_set_align(ui_uiLabelSyncButton, LV_ALIGN_CENTER);
+    lv_label_set_text(ui_uiLabelSyncButton, "GPS SYNC");
+    lv_obj_set_style_text_color(ui_uiLabelSyncButton, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_opa(ui_uiLabelSyncButton, 255, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_align(ui_uiLabelSyncButton, LV_TEXT_ALIGN_CENTER, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_text_font(ui_uiLabelSyncButton, &lv_font_montserrat_14, LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiLabelSyncButton, lv_color_hex(0xFFFFFF), LV_PART_MAIN | LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_opa(ui_uiLabelSyncButton, 0, LV_PART_MAIN | LV_STATE_DEFAULT);
 
 }
 
@@ -60,9 +341,26 @@ void ui_Screen1_screen_destroy(void)
 
     // NULL screen variables
     ui_Screen1 = NULL;
-    ui_uiButtonSync = NULL;
+    ui_uiLabelTitle = NULL;
     ui_uiLabelTime = NULL;
+    ui_uiPanelFL = NULL;
+    ui_uiLabelFLName = NULL;
+    ui_uiLabelFLPressure = NULL;
+    ui_uiLabelFLTemp = NULL;
+    ui_uiPanelFR = NULL;
+    ui_uiLabelFRName = NULL;
+    ui_uiLabelFRPressure = NULL;
+    ui_uiLabelFRTemp = NULL;
+    ui_uiPanelRL = NULL;
+    ui_uiLabelRLName = NULL;
+    ui_uiLabelRLPressure = NULL;
+    ui_uiLabelRLTemp = NULL;
+    ui_uiPanelRR = NULL;
+    ui_uiLabelRRName = NULL;
+    ui_uiLabelRRPressure = NULL;
+    ui_uiLabelRRTemp = NULL;
     ui_uiLabelStatus = NULL;
-    ui_Sync_RaceBox = NULL;
+    ui_uiButtonSync = NULL;
+    ui_uiLabelSyncButton = NULL;
 
 }
