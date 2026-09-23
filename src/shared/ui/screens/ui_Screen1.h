@@ -35,8 +35,6 @@ extern lv_obj_t * ui_uiLabelRRTemp;
 extern lv_obj_t * ui_uiLabelStatus;
 extern lv_obj_t * ui_uiButtonSync;
 extern lv_obj_t * ui_uiLabelSyncButton;
-extern lv_obj_t * ui_uiButtonSettings;
-extern lv_obj_t * ui_uiLabelSettingsButton;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus

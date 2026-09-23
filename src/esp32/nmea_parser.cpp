@@ -92,8 +92,7 @@ bool isRmcHeader(
         return false;
     }
 
-    // "$" + 2文字のtalker ID + "RMC"
-    // 例: $GPRMC, $GNRMC, $GLRMC
+    // "$" + 2-character talker ID + "RMC"
     return
         sentence[0] == '$' &&
         sentence[1] != '\0' &&
@@ -130,8 +129,7 @@ bool checksumIsValid(
             '*'
         );
 
-    // checksumが付いていない文も構文上は受け付ける。
-    // RaceBoxの通常出力ではchecksum付きが期待される。
+    // A sentence without checksum is accepted as before.
     if (star == nullptr) {
         return true;
     }
@@ -156,7 +154,6 @@ bool checksumIsValid(
 
     uint8_t calculated = 0;
 
-    // '$' の次から '*' の直前まで XOR
     for (const char *p = sentence + 1;
          p < star;
          ++p) {
@@ -174,11 +171,7 @@ bool checksumIsValid(
         calculated == expected;
 }
 
-// CSVの空フィールドを潰さずに指定indexを取得する。
-// field 0 = "$GPRMC"
-// field 1 = time
-// field 2 = status
-// ...
+// Keep empty CSV fields while retrieving a field by index.
 bool getField(
     const char *sentence,
     int targetIndex,
@@ -260,9 +253,10 @@ bool parseTimeField(
     const char *field,
     int &hour,
     int &minute,
-    int &second)
+    int &second,
+    uint16_t &millisecond)
 {
-    // hhmmss または hhmmss.sss
+    // hhmmss or hhmmss.sss...
     if (field == nullptr ||
         std::strlen(field) < 6) {
 
@@ -282,15 +276,67 @@ bool parseTimeField(
         return false;
     }
 
-    if (hour < 0 ||
-        hour > 23 ||
-        minute < 0 ||
+    if (hour > 23 ||
         minute > 59 ||
-        second < 0 ||
         second > 59) {
 
         return false;
     }
+
+    millisecond = 0;
+
+    const char *fraction =
+        field + 6;
+
+    if (*fraction == '\0') {
+        return true;
+    }
+
+    if (*fraction != '.') {
+        return false;
+    }
+
+    ++fraction;
+
+    // If a decimal point exists, require at least one digit and validate
+    // every remaining character. Only the first three digits are needed;
+    // missing digits are padded with zeroes.
+    if (*fraction == '\0') {
+        return false;
+    }
+
+    int digits = 0;
+    uint16_t value = 0;
+
+    for (const char *p = fraction;
+         *p != '\0';
+         ++p) {
+
+        if (!std::isdigit(
+                static_cast<unsigned char>(*p)
+            )) {
+
+            return false;
+        }
+
+        if (digits < 3) {
+            value =
+                static_cast<uint16_t>(
+                    value * 10 +
+                    (*p - '0')
+                );
+        }
+
+        ++digits;
+    }
+
+    if (digits == 1) {
+        value *= 100;
+    } else if (digits == 2) {
+        value *= 10;
+    }
+
+    millisecond = value;
 
     return true;
 }
@@ -323,7 +369,6 @@ bool parseDateField(
         return false;
     }
 
-    // PCF85063は本プロジェクトでは2000-2099として扱う。
     year =
         2000 + twoDigitYear;
 
@@ -382,6 +427,7 @@ bool nmeaParseRmc(
     int hour = 0;
     int minute = 0;
     int second = 0;
+    uint16_t millisecond = 0;
 
     int year = 0;
     int month = 0;
@@ -391,7 +437,8 @@ bool nmeaParseRmc(
             timeField,
             hour,
             minute,
-            second)) {
+            second,
+            millisecond)) {
 
         return false;
     }
@@ -431,6 +478,9 @@ bool nmeaParseRmc(
 
     result.utc.tm_isdst =
         0;
+
+    result.millisecond =
+        millisecond;
 
     result.navigationValid =
         statusField[0] == 'A';

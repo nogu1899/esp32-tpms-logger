@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <ctime>
 
 // ==================================================
@@ -9,30 +10,30 @@
 struct NmeaRmcData
 {
     std::tm utc{};
+
+    // Fractional part of the RMC UTC time field (0..999 ms).
+    // Example: 123456.789 -> 789
+    uint16_t millisecond = 0;
+
     bool navigationValid = false;
 };
 
-// 完全なNMEA RMCセンテンスを解析する。
-// 対応例:
-//   $GPRMC,...
-//   $GNRMC,...
-//   $GLRMC,...
-//
-// talker IDは限定せず、sentence typeがRMCなら受け付ける。
+// Parse one complete NMEA RMC sentence.
+// Accepts any talker ID, e.g. $GPRMC / $GNRMC / $GLRMC.
 //
 // true:
-//   文法、日時、チェックサム(存在する場合)が正常。
-//   navigationValid に A/V が入る。
+//   syntax, date/time and checksum (when present) are valid.
+//   navigationValid reports RMC status A/V.
 //
 // false:
-//   RMCではない、形式不正、日時不正、checksum不正。
+//   not RMC, malformed sentence/date/time, or checksum failure.
 bool nmeaParseRmc(
     const char *sentence,
     NmeaRmcData &result
 );
 
-// UTCのtmを、指定時間オフセットのローカル時刻へ変換。
-// 月末、年末、うるう年の繰り上がりに対応。
+// Convert a UTC tm by a whole-hour offset.
+// Handles month/year rollover and leap years.
 bool nmeaAddHours(
     const std::tm &source,
     int offsetHours,

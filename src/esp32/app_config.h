@@ -26,6 +26,19 @@ constexpr int I2C_SDA = 8;
 constexpr int I2C_SCL = 7;
 
 // ==================================================
+// On-board TF / microSD (SD_MMC 1-bit mode)
+//
+// Waveshare official example for ESP32-S3-Touch-LCD-3.5:
+//   CLK = GPIO11
+//   CMD = GPIO10
+//   D0  = GPIO9
+// ==================================================
+
+constexpr int SD_MMC_CLK_PIN = 11;
+constexpr int SD_MMC_CMD_PIN = 10;
+constexpr int SD_MMC_D0_PIN  = 9;
+
+// ==================================================
 // RaceBox Micro
 // ==================================================
 
@@ -52,3 +65,12 @@ constexpr int LVGL_DRAW_BUFFER_LINES = 40;
 
 // Japan Standard Time = UTC + 9 hours
 constexpr int JST_OFFSET_HOURS = 9;
+
+// ==================================================
+// CSV logging
+// ==================================================
+
+// 5 Hz is plenty for TPMS values, while still giving RaceChrono merging
+// a fine-grained common time base.
+constexpr uint32_t LOG_SAMPLE_INTERVAL_MS = 200;
+constexpr uint32_t LOG_FLUSH_INTERVAL_MS  = 1000;

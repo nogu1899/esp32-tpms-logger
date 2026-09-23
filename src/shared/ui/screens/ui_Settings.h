@@ -14,24 +14,20 @@ extern "C" {
 extern void ui_Settings_screen_init(void);
 extern void ui_Settings_screen_destroy(void);
 extern lv_obj_t * ui_Settings;
-extern lv_obj_t * ui_uiLabelSettingsTitle;
-extern lv_obj_t * ui_uiLabelSettingsHint;
-extern lv_obj_t * ui_uiLabelSettingsFL;
-extern lv_obj_t * ui_uiButtonSettingsFL;
-extern lv_obj_t * ui_uiLabelSettingsFLValue;
-extern lv_obj_t * ui_uiLabelSettingsFR;
-extern lv_obj_t * ui_uiButtonSettingsFR;
-extern lv_obj_t * ui_uiLabelSettingsFRValue;
-extern lv_obj_t * ui_uiLabelSettingsRL;
-extern lv_obj_t * ui_uiButtonSettingsRL;
-extern lv_obj_t * ui_uiLabelSettingsRLValue;
-extern lv_obj_t * ui_uiLabelSettingsRR;
-extern lv_obj_t * ui_uiButtonSettingsRR;
-extern lv_obj_t * ui_uiLabelSettingsRRValue;
-extern lv_obj_t * ui_uiButtonSettingsBack;
-extern lv_obj_t * ui_uiLabelSettingsBack;
-extern lv_obj_t * ui_uiButtonSettingsSave;
-extern lv_obj_t * ui_uiLabelSettingsSave;
+extern lv_obj_t * ui_uiLabelAssignTitle;
+extern lv_obj_t * ui_uiLabelAssignHint;
+extern lv_obj_t * ui_uiButtonAssignOff;
+extern lv_obj_t * ui_uiLabelAssignOff;
+extern lv_obj_t * ui_uiButtonAssign0;
+extern lv_obj_t * ui_uiLabelAssign0;
+extern lv_obj_t * ui_uiButtonAssign1;
+extern lv_obj_t * ui_uiLabelAssign1;
+extern lv_obj_t * ui_uiButtonAssign2;
+extern lv_obj_t * ui_uiLabelAssign2;
+extern lv_obj_t * ui_uiButtonAssign3;
+extern lv_obj_t * ui_uiLabelAssign3;
+extern lv_obj_t * ui_uiButtonAssignBack;
+extern lv_obj_t * ui_uiLabelAssignBack;
 // CUSTOM VARIABLES
 
 #ifdef __cplusplus

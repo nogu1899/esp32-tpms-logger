@@ -5,6 +5,13 @@
 
 #include "tpms_config.h"
 
+enum class DisplayRecordButtonState : uint8_t
+{
+    Start,
+    Syncing,
+    Stop
+};
+
 bool displayBegin();
 void displayLoop();
 
@@ -18,5 +25,13 @@ void displaySetTpmsReading(
     float temperatureC
 );
 
+// Prevent changing wheel/sensor assignments while a recording start or
+// recording itself is in progress.
+void displaySetTpmsSettingsEnabled(bool enabled);
+
+void displaySetRecordButtonState(
+    DisplayRecordButtonState state
+);
+
 bool displayConsumeTpmsSettingsSave(TpmsAssignments &assignments);
-bool displayConsumeSyncRequest();
+bool displayConsumeRecordButtonRequest();

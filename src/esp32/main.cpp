@@ -1,11 +1,11 @@
 #include <Arduino.h>
 #include <Wire.h>
 
-#include <cstdio>
 #include <cstdint>
 #include <ctime>
 
 #include "app_config.h"
+#include "data_logger.h"
 #include "display.h"
 #include "nmea_parser.h"
 #include "racebox_ble.h"
@@ -15,15 +15,10 @@
 
 namespace {
 
-bool rtcReady =
-    false;
+bool rtcReady = false;
+uint32_t lastRtcUpdate = 0;
 
-uint32_t lastRtcUpdate =
-    0;
-
-
-uint32_t lastTpmsDebugPrint =
-    0;
+uint32_t lastTpmsDebugPrint = 0;
 
 constexpr uint32_t TPMS_DEBUG_PRINT_INTERVAL_MS =
     2000;
@@ -31,27 +26,66 @@ constexpr uint32_t TPMS_DEBUG_PRINT_INTERVAL_MS =
 RaceBoxState lastRaceBoxState =
     RaceBoxState::Idle;
 
-// SYNCボタン押下後、
-// 有効なRMCを1回受信してRTC設定するまでtrue
-bool rtcSyncPending =
-    false;
+enum class RecordingWorkflowState : uint8_t
+{
+    Idle,
+    SyncingGps,
+    Recording
+};
+
+RecordingWorkflowState recordingWorkflow =
+    RecordingWorkflowState::Idle;
 
 // ==================================================
-// Temporary status
-//
-// "RTC Synced" を数秒表示したあと "Ready" へ戻す。
-// millis() wrap-aroundにも対応した比較を使う。
+// Temporary status message
 // ==================================================
 
-constexpr uint32_t RTC_SYNCED_MESSAGE_MS =
+constexpr uint32_t TEMP_STATUS_MESSAGE_MS =
     3000;
 
-bool returnToReadyPending =
-    false;
+bool returnToReadyPending = false;
+uint32_t returnToReadyAt = 0;
 
-uint32_t returnToReadyAt =
-    0;
+void cancelReturnToReady()
+{
+    returnToReadyPending = false;
+}
 
+void showStatusTemporarily(
+    const char *text)
+{
+    displaySetStatus(text);
+
+    returnToReadyAt =
+        millis() +
+        TEMP_STATUS_MESSAGE_MS;
+
+    returnToReadyPending = true;
+}
+
+void updateTemporaryStatus()
+{
+    if (!returnToReadyPending) {
+        return;
+    }
+
+    if (static_cast<int32_t>(
+            millis() - returnToReadyAt
+        ) < 0) {
+
+        return;
+    }
+
+    returnToReadyPending = false;
+
+    if (recordingWorkflow ==
+        RecordingWorkflowState::Idle) {
+
+        displaySetStatus(
+            "Ready"
+        );
+    }
+}
 
 // ==================================================
 // RTC display
@@ -74,61 +108,40 @@ void updateRtcDisplay()
     }
 }
 
-
 // ==================================================
-// Temporary status helpers
+// UI / workflow helpers
 // ==================================================
 
-void cancelReturnToReady()
+void setIdleUi()
 {
-    returnToReadyPending =
-        false;
-}
-
-void showRtcSyncedTemporarily()
-{
-    displaySetStatus(
-        "RTC Synced"
+    displaySetRecordButtonState(
+        DisplayRecordButtonState::Start
     );
 
-    returnToReadyAt =
-        millis() +
-        RTC_SYNCED_MESSAGE_MS;
-
-    returnToReadyPending =
-        true;
+    displaySetTpmsSettingsEnabled(
+        true
+    );
 }
 
-void updateTemporaryStatus()
+void abortRecordingStart(
+    const char *status,
+    bool disconnectRaceBox = true)
 {
-    if (!returnToReadyPending) {
-        return;
+    if (disconnectRaceBox) {
+        raceboxBleDisconnect();
     }
 
-    // signed差分にすることでmillis()のwrap-aroundに対応
-    if (static_cast<int32_t>(
-            millis() - returnToReadyAt
-        ) < 0) {
+    tpmsBleResume();
 
-        return;
-    }
+    recordingWorkflow =
+        RecordingWorkflowState::Idle;
 
-    returnToReadyPending =
-        false;
+    setIdleUi();
 
-    // 同期処理中ではない時だけReadyへ戻す
-    if (!rtcSyncPending) {
-
-        displaySetStatus(
-            "Ready"
-        );
-    }
+    displaySetStatus(
+        status
+    );
 }
-
-
-// ==================================================
-// BLE error state
-// ==================================================
 
 bool isTerminalBleError(
     RaceBoxState state)
@@ -139,8 +152,7 @@ bool isTerminalBleError(
         case RaceBoxState::ScanStartError:
         case RaceBoxState::ConnectError:
         case RaceBoxState::ServiceError:
-        case RaceBoxState::
-            TxCharacteristicError:
+        case RaceBoxState::TxCharacteristicError:
         case RaceBoxState::SubscribeError:
         case RaceBoxState::Disconnected:
         case RaceBoxState::InitError:
@@ -151,9 +163,95 @@ bool isTerminalBleError(
     }
 }
 
+// ==================================================
+// START / STOP
+// ==================================================
+
+void startRecordingSequence()
+{
+    cancelReturnToReady();
+
+    if (!rtcReady) {
+        displaySetStatus(
+            "RTC ERROR"
+        );
+        return;
+    }
+
+    // Check the card before taking BLE scanning away from TPMS.
+    // dataLoggerBegin() is idempotent and retries if the card was inserted
+    // after boot.
+    if (!dataLoggerBegin()) {
+        Serial.printf(
+            "[LOGGER] start rejected: %s\n",
+            dataLoggerLastError()
+        );
+
+        displaySetStatus(
+            "SD ERROR"
+        );
+        return;
+    }
+
+    recordingWorkflow =
+        RecordingWorkflowState::SyncingGps;
+
+    displaySetTpmsSettingsEnabled(
+        false
+    );
+
+    displaySetRecordButtonState(
+        DisplayRecordButtonState::Syncing
+    );
+
+    displaySetStatus(
+        "Scanning..."
+    );
+
+    // ESP32 has one BLE scanner. Give it to RaceBox during GPS sync.
+    tpmsBlePause();
+
+    raceboxBleStartScan();
+}
+
+void stopRecording()
+{
+    dataLoggerStop();
+
+    recordingWorkflow =
+        RecordingWorkflowState::Idle;
+
+    setIdleUi();
+
+    showStatusTemporarily(
+        "Saved"
+    );
+}
+
+void handleRecordButton()
+{
+    if (!displayConsumeRecordButtonRequest()) {
+        return;
+    }
+
+    switch (recordingWorkflow) {
+
+        case RecordingWorkflowState::Idle:
+            startRecordingSequence();
+            break;
+
+        case RecordingWorkflowState::Recording:
+            stopRecording();
+            break;
+
+        case RecordingWorkflowState::SyncingGps:
+            // Button is disabled in this state.
+            break;
+    }
+}
 
 // ==================================================
-// RaceBox state -> UI status
+// RaceBox state -> UI
 // ==================================================
 
 void updateRaceBoxStatus()
@@ -167,9 +265,17 @@ void updateRaceBoxStatus()
         return;
     }
 
-    // BLE状態が新しく変わったなら、
-    // 過去の "RTC Synced -> Ready" タイマーは無効化する。
-    cancelReturnToReady();
+    lastRaceBoxState =
+        currentState;
+
+    // RaceBox is only user-visible while START is performing GPS sync.
+    // After successful sync we intentionally disconnect it so RaceChrono
+    // can use the receiver.
+    if (recordingWorkflow !=
+        RecordingWorkflowState::SyncingGps) {
+
+        return;
+    }
 
     displaySetStatus(
         raceboxBleStateText(
@@ -180,20 +286,17 @@ void updateRaceBoxStatus()
     if (isTerminalBleError(
             currentState)) {
 
-        rtcSyncPending =
-            false;
-
-        // RaceBox処理が終わったのでTPMS scanを戻す。
-        tpmsBleResume();
+        abortRecordingStart(
+            raceboxBleStateText(
+                currentState
+            ),
+            false
+        );
     }
-
-    lastRaceBoxState =
-        currentState;
 }
 
-
 // ==================================================
-// RMC -> JST -> RTC
+// RaceBox RMC -> RTC + CSV time anchor
 // ==================================================
 
 void processRaceBoxRmc()
@@ -207,44 +310,32 @@ void processRaceBoxRmc()
         return;
     }
 
-    // BLE接続中はRMCを受信し続けるが、
-    // RTC同期要求がない時は何もしない。
-    if (!rtcSyncPending) {
+    if (recordingWorkflow !=
+        RecordingWorkflowState::SyncingGps) {
+
         return;
     }
 
-    NmeaRmcData rmc;
+    NmeaRmcData rmc{};
 
     if (!nmeaParseRmc(
             sentence,
             rmc)) {
 
-        // 壊れた文、checksum不正などは無視して
-        // 次のRMCを待つ。
         return;
     }
 
-    // ==================================================
-    // GPS Fix待ち
-    //
-    // RMC Status:
-    //   A = Valid
-    //   V = Invalid
-    // ==================================================
-
     if (!rmc.navigationValid) {
-
         displaySetStatus(
             "Waiting GPS..."
         );
-
         return;
     }
 
-
-    // ==================================================
-    // UTC -> JST
-    // ==================================================
+    // Capture millis() as close as possible to accepting this GPS time.
+    // The logger then advances Unix time from this anchor with millis().
+    const uint32_t syncMonotonicMs =
+        millis();
 
     std::tm jst{};
 
@@ -253,105 +344,72 @@ void processRaceBoxRmc()
             JST_OFFSET_HOURS,
             jst)) {
 
-        displaySetStatus(
+        abortRecordingStart(
             "Time convert ERROR"
         );
-
-        rtcSyncPending =
-            false;
-
         return;
     }
-
-
-    // ==================================================
-    // RTC check
-    // ==================================================
-
-    if (!rtcReady) {
-
-        displaySetStatus(
-            "RTC ERROR"
-        );
-
-        rtcSyncPending =
-            false;
-
-        return;
-    }
-
-
-    // ==================================================
-    // PCF85063へJSTを書き込み
-    // ==================================================
 
     if (!rtcClockSet(
             jst)) {
 
-        displaySetStatus(
+        abortRecordingStart(
             "RTC set ERROR"
         );
-
-        rtcSyncPending =
-            false;
-
         return;
     }
 
-
-    // ==================================================
-    // Success
-    // ==================================================
-
-    // RTCへ書いた直後に時刻表示も更新
     updateRtcDisplay();
 
-    // 1回だけ同期
-    rtcSyncPending =
-        false;
-
-    // ==================================================
-    // RaceBoxを切断
-    //
-    // RaceBox Microは同時に複数のBLE Centralから
-    // 接続できないため、RTC同期が済んだら即座に切断して
-    // スマホアプリへ接続権を返す。
-    // ==================================================
-
-    const bool disconnected =
-        raceboxBleDisconnect();
-
-    if (!disconnected) {
-
-        displaySetStatus(
-            "BLE disconnect ERROR"
+    // Release RaceBox immediately. RaceChrono can take it from here.
+    if (!raceboxBleDisconnect()) {
+        abortRecordingStart(
+            "BLE disconnect ERROR",
+            false
         );
-
-        // RaceBox処理は終了したのでTPMS scanは再開する。
-        tpmsBleResume();
-
         return;
     }
 
-    // RaceBox切断直後はcontrollerが一時的にbusyでも、
-    // tpmsBleLoop()が自動再試行する。
+    // Restore TPMS scanning before opening the recording session.
     tpmsBleResume();
 
-    // 成功表示を3秒出してからReadyへ戻す
-    showRtcSyncedTemporarily();
+    if (!dataLoggerStart(
+            rmc.utc,
+            rmc.millisecond,
+            syncMonotonicMs,
+            jst)) {
+
+        Serial.printf(
+            "[LOGGER] start failed: %s\n",
+            dataLoggerLastError()
+        );
+
+        abortRecordingStart(
+            "SD ERROR",
+            false
+        );
+        return;
+    }
+
+    recordingWorkflow =
+        RecordingWorkflowState::Recording;
+
+    displaySetRecordButtonState(
+        DisplayRecordButtonState::Stop
+    );
+
+    displaySetStatus(
+        "Recording"
+    );
+
+    Serial.printf(
+        "[LOGGER] START complete: %s\n",
+        dataLoggerCurrentPath()
+    );
 }
 
-
 // ==================================================
-// TPMS debug output
-//
-// First stage:
-//   - receive all four known sensors
-//   - decode pressure / temperature
-//   - print to Serial
-//
-// Wheel assignment (FL/FR/RL/RR) is intentionally
-// left for the next step.
+// TPMS
 // ==================================================
 
 void printTpmsReading(
@@ -386,10 +444,9 @@ void printTpmsReading(
     Serial.println();
 }
 
-
 void processTpmsReadings()
 {
-    TpmsReading reading;
+    TpmsReading reading{};
 
     while (tpmsBleConsumeReading(
             reading)) {
@@ -398,23 +455,36 @@ void processTpmsReadings()
             reading
         );
 
-        // BLE callbackではLVGLを触らず、
-        // main loop側でUIを更新する。
+        // Assignment maps a physical sensor ID onto FL/FR/RL/RR.
         const int8_t wheelIndex =
             tpmsConfigFindWheelForSensor(
                 reading.sensorIndex
             );
 
-        if (wheelIndex >= 0) {
-            displaySetTpmsReading(
-                static_cast<uint8_t>(wheelIndex),
-                reading.pressureBar,
-                reading.temperatureC
-            );
+        if (wheelIndex < 0) {
+            continue;
         }
+
+        const uint8_t wheel =
+            static_cast<uint8_t>(
+                wheelIndex
+            );
+
+        displaySetTpmsReading(
+            wheel,
+            reading.pressureBar,
+            reading.temperatureC
+        );
+
+        dataLoggerUpdateTpmsReading(
+            wheel,
+            reading.pressureBar,
+            reading.temperatureC,
+            reading.rssi,
+            reading.receivedAtMs
+        );
     }
 }
-
 
 // ==================================================
 // Temporary TPMS scanner diagnostics
@@ -467,7 +537,6 @@ void printTpmsDebugStats()
 
 } // namespace
 
-
 // ==================================================
 // setup
 // ==================================================
@@ -483,24 +552,20 @@ void setup()
         "[BOOT] ESP32 TPMS logger started"
     );
 
-    // LCD / Touch / RTCが共有するI2C
     Wire.begin(
         I2C_SDA,
         I2C_SCL
     );
-
 
     // ==================================================
     // Display
     // ==================================================
 
     if (!displayBegin()) {
-
         while (true) {
             delay(1000);
         }
     }
-
 
     // ==================================================
     // TPMS assignment configuration (NVS)
@@ -516,64 +581,64 @@ void setup()
         tpmsConfigGetAssignments()
     );
 
-
     // ==================================================
     // RTC
-    //
-    // 起動直後は保存済みRTC時刻をそのまま表示する。
-    // GPS同期はSYNCボタンを押した時だけ実行する。
     // ==================================================
 
     rtcReady =
         rtcClockBegin();
 
     if (rtcReady) {
-
         displaySetStatus(
             "Ready"
         );
-
         updateRtcDisplay();
-
     } else {
-
         displaySetStatus(
             "RTC ERROR"
         );
     }
 
+    // ==================================================
+    // microSD
+    //
+    // Missing card is not fatal at boot. START retries and shows SD ERROR.
+    // ==================================================
+
+    if (!dataLoggerBegin()) {
+        Serial.printf(
+            "[LOGGER] boot storage check: %s\n",
+            dataLoggerLastError()
+        );
+    }
 
     // ==================================================
     // RaceBox BLE
     // ==================================================
 
     if (!raceboxBleBegin()) {
-
         displaySetStatus(
             "BLE init ERROR"
         );
     }
 
-
     // ==================================================
     // TPMS BLE
     //
-    // RaceBox側がNimBLEDevice::init()を担当するため、
-    // raceboxBleBegin()の後で開始する。
+    // RaceBox owns NimBLEDevice::init(), so start this afterwards.
     // ==================================================
 
     if (!tpmsBleBegin()) {
-
         displaySetStatus(
             "TPMS BLE ERROR"
         );
     }
 
-
     lastRaceBoxState =
         raceboxBleGetState();
-}
 
+    setIdleUi();
+}
 
 // ==================================================
 // loop
@@ -587,9 +652,8 @@ void loop()
 
     displayLoop();
 
-
     // ==================================================
-    // TPMS settings SAVE
+    // TPMS assignment save
     // ==================================================
 
     TpmsAssignments requestedAssignments{};
@@ -604,7 +668,7 @@ void loop()
                 tpmsConfigGetAssignments()
             );
 
-            displaySetStatus(
+            showStatusTemporarily(
                 "TPMS Settings Saved"
             );
 
@@ -616,32 +680,11 @@ void loop()
         }
     }
 
-
     // ==================================================
-    // SYNC button
-    //
-    // 初回:
-    //   Scan -> Connect -> Subscribe -> GPS待ち
-    //
-    // RaceBox接続維持中の2回目以降:
-    //   再Scanせず次のRMCを待つ
+    // START / STOP button
     // ==================================================
 
-    if (displayConsumeSyncRequest()) {
-
-        cancelReturnToReady();
-
-        rtcSyncPending =
-            true;
-
-        // ESP32にはBLE scannerが1つなので、
-        // GPS同期中だけTPMSの連続scanを止めて
-        // RaceBox側へscannerを渡す。
-        tpmsBlePause();
-
-        raceboxBleStartScan();
-    }
-
+    handleRecordButton();
 
     // ==================================================
     // RaceBox
@@ -653,7 +696,6 @@ void loop()
 
     processRaceBoxRmc();
 
-
     // ==================================================
     // TPMS
     // ==================================================
@@ -664,6 +706,23 @@ void loop()
 
     printTpmsDebugStats();
 
+    // ==================================================
+    // CSV writer
+    // ==================================================
+
+    if (!dataLoggerLoop() &&
+        recordingWorkflow ==
+            RecordingWorkflowState::Recording) {
+
+        recordingWorkflow =
+            RecordingWorkflowState::Idle;
+
+        setIdleUi();
+
+        displaySetStatus(
+            "SD write ERROR"
+        );
+    }
 
     // ==================================================
     // RTC display
@@ -678,13 +737,7 @@ void loop()
         updateRtcDisplay();
     }
 
-
-    // ==================================================
-    // Temporary UI messages
-    // ==================================================
-
     updateTemporaryStatus();
-
 
     delay(5);
 }

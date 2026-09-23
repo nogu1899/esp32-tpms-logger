@@ -52,15 +52,13 @@ static uint8_t drawBuf[
     2
 ];
 
-volatile bool syncRequested = false;
+volatile bool recordButtonRequested = false;
+
+bool tpmsSettingsEnabled = true;
 
 bool settingsSaveRequested = false;
 
 TpmsAssignments currentAssignments = {
-    { TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF }
-};
-
-TpmsAssignments workingAssignments = {
     { TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF }
 };
 
@@ -153,108 +151,378 @@ void touchReadCb(
         screenY;
 }
 
-const char *sensorAssignmentText(uint8_t sensorIndex)
-{
-    if (sensorIndex == TPMS_SENSOR_OFF || sensorIndex >= TPMS_SENSOR_COUNT) {
-        return "OFF";
-    }
-    return TPMS_SENSOR_IDS[sensorIndex];
-}
-
-lv_obj_t *settingsValueLabel(uint8_t wheelIndex)
+const char *wheelName(
+    uint8_t wheelIndex)
 {
     switch (wheelIndex) {
-        case TPMS_WHEEL_FL: return ui_uiLabelSettingsFLValue;
-        case TPMS_WHEEL_FR: return ui_uiLabelSettingsFRValue;
-        case TPMS_WHEEL_RL: return ui_uiLabelSettingsRLValue;
-        case TPMS_WHEEL_RR: return ui_uiLabelSettingsRRValue;
-        default: return nullptr;
+
+        case TPMS_WHEEL_FL:
+            return "FL";
+
+        case TPMS_WHEEL_FR:
+            return "FR";
+
+        case TPMS_WHEEL_RL:
+            return "RL";
+
+        case TPMS_WHEEL_RR:
+            return "RR";
+
+        default:
+            return "?";
     }
 }
 
-void refreshSettingsScreen()
+
+const char *sensorAssignmentText(
+    uint8_t sensorIndex)
 {
-    for (uint8_t wheel = 0; wheel < TPMS_WHEEL_COUNT; ++wheel) {
-        lv_obj_t *label = settingsValueLabel(wheel);
-        if (label == nullptr) continue;
+    if (sensorIndex ==
+        TPMS_SENSOR_OFF) {
+
+        return "OFF";
+    }
+
+    if (sensorIndex >=
+        TPMS_SENSOR_COUNT) {
+
+        return "OFF";
+    }
+
+    return TPMS_SENSOR_IDS[
+        sensorIndex
+    ];
+}
+
+
+int8_t wheelUsingSensor(
+    uint8_t sensorIndex,
+    uint8_t exceptWheel)
+{
+    for (uint8_t wheel = 0;
+         wheel < TPMS_WHEEL_COUNT;
+         ++wheel) {
+
+        if (wheel ==
+            exceptWheel) {
+
+            continue;
+        }
+
+        if (currentAssignments
+                .sensorForWheel[wheel] ==
+            sensorIndex) {
+
+            return static_cast<int8_t>(
+                wheel
+            );
+        }
+    }
+
+    return -1;
+}
+
+
+lv_obj_t *assignButton(
+    uint8_t sensorIndex)
+{
+    switch (sensorIndex) {
+
+        case 0:
+            return ui_uiButtonAssign0;
+
+        case 1:
+            return ui_uiButtonAssign1;
+
+        case 2:
+            return ui_uiButtonAssign2;
+
+        case 3:
+            return ui_uiButtonAssign3;
+
+        default:
+            return nullptr;
+    }
+}
+
+
+lv_obj_t *assignLabel(
+    uint8_t sensorIndex)
+{
+    switch (sensorIndex) {
+
+        case 0:
+            return ui_uiLabelAssign0;
+
+        case 1:
+            return ui_uiLabelAssign1;
+
+        case 2:
+            return ui_uiLabelAssign2;
+
+        case 3:
+            return ui_uiLabelAssign3;
+
+        default:
+            return nullptr;
+    }
+}
+
+
+uint8_t selectedWheel =
+    TPMS_WHEEL_FL;
+
+
+void refreshAssignScreen()
+{
+    char title[32];
+
+    snprintf(
+        title,
+        sizeof(title),
+        "%s SENSOR",
+        wheelName(
+            selectedWheel
+        )
+    );
+
+    lv_label_set_text(
+        ui_uiLabelAssignTitle,
+        title
+    );
+
+
+    char hint[64];
+
+    snprintf(
+        hint,
+        sizeof(hint),
+        "Current: %s",
+        sensorAssignmentText(
+            currentAssignments
+                .sensorForWheel[
+                    selectedWheel
+                ]
+        )
+    );
+
+    lv_label_set_text(
+        ui_uiLabelAssignHint,
+        hint
+    );
+
+
+    // OFF is always selectable.
+    lv_obj_clear_state(
+        ui_uiButtonAssignOff,
+        LV_STATE_DISABLED
+    );
+
+
+    for (uint8_t sensor = 0;
+         sensor < TPMS_SENSOR_COUNT;
+         ++sensor) {
+
+        lv_obj_t *button =
+            assignButton(
+                sensor
+            );
+
+        lv_obj_t *label =
+            assignLabel(
+                sensor
+            );
+
+        if (button == nullptr ||
+            label == nullptr) {
+
+            continue;
+        }
+
+
+        const int8_t usedBy =
+            wheelUsingSensor(
+                sensor,
+                selectedWheel
+            );
+
+
+        char text[32];
+
+        if (usedBy >= 0) {
+
+            snprintf(
+                text,
+                sizeof(text),
+                "%s [%s]",
+                TPMS_SENSOR_IDS[sensor],
+                wheelName(
+                    static_cast<uint8_t>(
+                        usedBy
+                    )
+                )
+            );
+
+            lv_obj_add_state(
+                button,
+                LV_STATE_DISABLED
+            );
+
+        } else {
+
+            const bool current =
+                currentAssignments
+                    .sensorForWheel[
+                        selectedWheel
+                    ] == sensor;
+
+            snprintf(
+                text,
+                sizeof(text),
+                current
+                    ? "%s *"
+                    : "%s",
+                TPMS_SENSOR_IDS[sensor]
+            );
+
+            lv_obj_clear_state(
+                button,
+                LV_STATE_DISABLED
+            );
+        }
 
         lv_label_set_text(
             label,
-            sensorAssignmentText(workingAssignments.sensorForWheel[wheel])
+            text
         );
     }
 }
 
-bool sensorUsedByOtherWheel(uint8_t wheelIndex, uint8_t sensorIndex)
+
+void recordButtonEventCb(
+    lv_event_t *event)
 {
-    for (uint8_t wheel = 0; wheel < TPMS_WHEEL_COUNT; ++wheel) {
-        if (wheel == wheelIndex) continue;
-        if (workingAssignments.sensorForWheel[wheel] == sensorIndex) return true;
+    if (lv_event_get_code(event) ==
+        LV_EVENT_CLICKED) {
+
+        recordButtonRequested =
+            true;
     }
-    return false;
 }
 
-void cycleWheelAssignment(uint8_t wheelIndex)
+
+void wheelLabelEventCb(
+    lv_event_t *event)
 {
-    if (wheelIndex >= TPMS_WHEEL_COUNT) return;
+    if (lv_event_get_code(event) !=
+        LV_EVENT_CLICKED ||
+        !tpmsSettingsEnabled) {
 
-    const uint8_t current = workingAssignments.sensorForWheel[wheelIndex];
-    uint8_t position = (current == TPMS_SENSOR_OFF) ? TPMS_SENSOR_COUNT : current;
+        return;
+    }
 
-    for (uint8_t attempt = 0; attempt < TPMS_SENSOR_COUNT + 1; ++attempt) {
-        position = (position + 1) % (TPMS_SENSOR_COUNT + 1);
-        const uint8_t candidate =
-            (position == TPMS_SENSOR_COUNT) ? TPMS_SENSOR_OFF : position;
+    const uintptr_t wheelIndex =
+        reinterpret_cast<uintptr_t>(
+            lv_event_get_user_data(
+                event
+            )
+        );
 
-        if (candidate == TPMS_SENSOR_OFF ||
-            !sensorUsedByOtherWheel(wheelIndex, candidate)) {
-            workingAssignments.sensorForWheel[wheelIndex] = candidate;
-            break;
+    if (wheelIndex >=
+        TPMS_WHEEL_COUNT) {
+
+        return;
+    }
+
+    selectedWheel =
+        static_cast<uint8_t>(
+            wheelIndex
+        );
+
+    refreshAssignScreen();
+
+    lv_screen_load(
+        ui_Settings
+    );
+}
+
+
+void assignSensorEventCb(
+    lv_event_t *event)
+{
+    if (lv_event_get_code(event) !=
+        LV_EVENT_CLICKED) {
+
+        return;
+    }
+
+    const uintptr_t rawSensor =
+        reinterpret_cast<uintptr_t>(
+            lv_event_get_user_data(
+                event
+            )
+        );
+
+    const uint8_t sensor =
+        static_cast<uint8_t>(
+            rawSensor
+        );
+
+
+    if (sensor !=
+        TPMS_SENSOR_OFF) {
+
+        if (sensor >=
+            TPMS_SENSOR_COUNT) {
+
+            return;
+        }
+
+        if (wheelUsingSensor(
+                sensor,
+                selectedWheel
+            ) >= 0) {
+
+            // Should not normally occur because used buttons
+            // are disabled, but keep a safety check.
+            lv_label_set_text(
+                ui_uiLabelAssignHint,
+                "Sensor already assigned"
+            );
+
+            return;
         }
     }
 
-    refreshSettingsScreen();
+
+    pendingAssignments =
+        currentAssignments;
+
+    pendingAssignments
+        .sensorForWheel[
+            selectedWheel
+        ] =
+        sensor;
+
+    settingsSaveRequested =
+        true;
+
+    lv_screen_load(
+        ui_Screen1
+    );
 }
 
-void syncButtonEventCb(lv_event_t *event)
+
+void assignBackEventCb(
+    lv_event_t *event)
 {
-    if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
-        syncRequested = true;
+    if (lv_event_get_code(event) ==
+        LV_EVENT_CLICKED) {
+
+        lv_screen_load(
+            ui_Screen1
+        );
     }
-}
-
-void settingsButtonEventCb(lv_event_t *event)
-{
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
-
-    workingAssignments = currentAssignments;
-    refreshSettingsScreen();
-    lv_screen_load(ui_Settings);
-}
-
-void settingsWheelEventCb(lv_event_t *event)
-{
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
-
-    const uintptr_t wheelIndex = reinterpret_cast<uintptr_t>(
-        lv_event_get_user_data(event));
-    cycleWheelAssignment(static_cast<uint8_t>(wheelIndex));
-}
-
-void settingsBackEventCb(lv_event_t *event)
-{
-    if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
-        lv_screen_load(ui_Screen1);
-    }
-}
-
-void settingsSaveEventCb(lv_event_t *event)
-{
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) return;
-
-    pendingAssignments = workingAssignments;
-    settingsSaveRequested = true;
-    lv_screen_load(ui_Screen1);
 }
 
 } // namespace
@@ -347,58 +615,132 @@ bool displayBegin()
 
     lv_obj_add_event_cb(
         ui_uiButtonSync,
-        syncButtonEventCb,
+        recordButtonEventCb,
         LV_EVENT_CLICKED,
         nullptr
     );
 
+    // FL / FR / RL / RR labels are the settings entry points.
+    lv_obj_add_flag(
+        ui_uiLabelFLName,
+        LV_OBJ_FLAG_CLICKABLE
+    );
+
+    lv_obj_add_flag(
+        ui_uiLabelFRName,
+        LV_OBJ_FLAG_CLICKABLE
+    );
+
+    lv_obj_add_flag(
+        ui_uiLabelRLName,
+        LV_OBJ_FLAG_CLICKABLE
+    );
+
+    lv_obj_add_flag(
+        ui_uiLabelRRName,
+        LV_OBJ_FLAG_CLICKABLE
+    );
+
     lv_obj_add_event_cb(
-        ui_uiButtonSettings,
-        settingsButtonEventCb,
+        ui_uiLabelFLName,
+        wheelLabelEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(
+            static_cast<uintptr_t>(
+                TPMS_WHEEL_FL
+            )
+        )
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiLabelFRName,
+        wheelLabelEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(
+            static_cast<uintptr_t>(
+                TPMS_WHEEL_FR
+            )
+        )
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiLabelRLName,
+        wheelLabelEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(
+            static_cast<uintptr_t>(
+                TPMS_WHEEL_RL
+            )
+        )
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiLabelRRName,
+        wheelLabelEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(
+            static_cast<uintptr_t>(
+                TPMS_WHEEL_RR
+            )
+        )
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonAssignOff,
+        assignSensorEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(
+            static_cast<uintptr_t>(
+                TPMS_SENSOR_OFF
+            )
+        )
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonAssign0,
+        assignSensorEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(
+            static_cast<uintptr_t>(0)
+        )
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonAssign1,
+        assignSensorEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(
+            static_cast<uintptr_t>(1)
+        )
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonAssign2,
+        assignSensorEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(
+            static_cast<uintptr_t>(2)
+        )
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonAssign3,
+        assignSensorEventCb,
+        LV_EVENT_CLICKED,
+        reinterpret_cast<void *>(
+            static_cast<uintptr_t>(3)
+        )
+    );
+
+    lv_obj_add_event_cb(
+        ui_uiButtonAssignBack,
+        assignBackEventCb,
         LV_EVENT_CLICKED,
         nullptr
     );
 
-    lv_obj_add_event_cb(
-        ui_uiButtonSettingsFL,
-        settingsWheelEventCb,
-        LV_EVENT_CLICKED,
-        reinterpret_cast<void *>(static_cast<uintptr_t>(TPMS_WHEEL_FL))
-    );
-
-    lv_obj_add_event_cb(
-        ui_uiButtonSettingsFR,
-        settingsWheelEventCb,
-        LV_EVENT_CLICKED,
-        reinterpret_cast<void *>(static_cast<uintptr_t>(TPMS_WHEEL_FR))
-    );
-
-    lv_obj_add_event_cb(
-        ui_uiButtonSettingsRL,
-        settingsWheelEventCb,
-        LV_EVENT_CLICKED,
-        reinterpret_cast<void *>(static_cast<uintptr_t>(TPMS_WHEEL_RL))
-    );
-
-    lv_obj_add_event_cb(
-        ui_uiButtonSettingsRR,
-        settingsWheelEventCb,
-        LV_EVENT_CLICKED,
-        reinterpret_cast<void *>(static_cast<uintptr_t>(TPMS_WHEEL_RR))
-    );
-
-    lv_obj_add_event_cb(
-        ui_uiButtonSettingsBack,
-        settingsBackEventCb,
-        LV_EVENT_CLICKED,
-        nullptr
-    );
-
-    lv_obj_add_event_cb(
-        ui_uiButtonSettingsSave,
-        settingsSaveEventCb,
-        LV_EVENT_CLICKED,
-        nullptr
+    displaySetRecordButtonState(
+        DisplayRecordButtonState::Start
     );
 
     return true;
@@ -454,7 +796,7 @@ void displaySetTpmsAssignments(const TpmsAssignments &assignments)
     currentAssignments = assignments;
 
     static const char *const wheelNames[TPMS_WHEEL_COUNT] = {
-        "FL", "FR", "RL", "RR"
+        "FL >", "FR >", "RL >", "RR >"
     };
 
     lv_obj_t *nameLabels[TPMS_WHEEL_COUNT] = {
@@ -546,12 +888,69 @@ bool displayConsumeTpmsSettingsSave(TpmsAssignments &assignments)
     return true;
 }
 
-bool displayConsumeSyncRequest()
+void displaySetTpmsSettingsEnabled(
+    bool enabled)
 {
-    if (!syncRequested) {
+    tpmsSettingsEnabled =
+        enabled;
+}
+
+void displaySetRecordButtonState(
+    DisplayRecordButtonState state)
+{
+    if (ui_uiButtonSync == nullptr ||
+        ui_uiLabelSyncButton == nullptr) {
+
+        return;
+    }
+
+    const char *text =
+        "START";
+
+    bool enabled = true;
+
+    switch (state) {
+
+        case DisplayRecordButtonState::Start:
+            text = "START";
+            enabled = true;
+            break;
+
+        case DisplayRecordButtonState::Syncing:
+            text = "SYNC...";
+            enabled = false;
+            break;
+
+        case DisplayRecordButtonState::Stop:
+            text = "STOP";
+            enabled = true;
+            break;
+    }
+
+    lv_label_set_text(
+        ui_uiLabelSyncButton,
+        text
+    );
+
+    if (enabled) {
+        lv_obj_clear_state(
+            ui_uiButtonSync,
+            LV_STATE_DISABLED
+        );
+    } else {
+        lv_obj_add_state(
+            ui_uiButtonSync,
+            LV_STATE_DISABLED
+        );
+    }
+}
+
+bool displayConsumeRecordButtonRequest()
+{
+    if (!recordButtonRequested) {
         return false;
     }
 
-    syncRequested = false;
+    recordButtonRequested = false;
     return true;
 }
