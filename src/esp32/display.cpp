@@ -66,6 +66,176 @@ TpmsAssignments pendingAssignments = {
     { TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF, TPMS_SENSOR_OFF }
 };
 
+
+
+lv_obj_t *debugLogButton = nullptr;
+lv_obj_t *debugLogLabel = nullptr;
+bool debugLogToggleRequested = false;
+int displayedDebugLogState = -1;
+
+void debugLogEventCb(lv_event_t *event)
+{
+    // UI callback only queues a request; all SD/NVS work happens in main loop.
+    if (lv_event_get_code(event) == LV_EVENT_CLICKED) debugLogToggleRequested = true;
+}
+
+bool createDebugLogButton()
+{
+    // Free header space between the title and date; do not crowd the bottom controls.
+    debugLogButton = lv_button_create(ui_Screen1);
+    if (debugLogButton == nullptr) return false;
+    debugLogLabel = lv_label_create(debugLogButton);
+    if (debugLogLabel == nullptr) return false;
+    lv_obj_set_pos(debugLogButton, 178, 4);
+    lv_obj_set_size(debugLogButton, 124, 38);
+    lv_obj_remove_flag(debugLogButton, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_radius(debugLogButton, 8, 0);
+    lv_obj_set_style_border_width(debugLogButton, 2, 0);
+    lv_obj_set_style_border_color(debugLogButton, lv_color_hex(0x101010), 0);
+    lv_obj_set_style_shadow_width(debugLogButton, 0, 0);
+    lv_obj_set_style_pad_all(debugLogButton, 0, 0);
+    lv_obj_set_style_text_font(debugLogLabel, &lv_font_montserrat_14, 0);
+    lv_label_set_text_static(debugLogLabel, "DEBUG...");
+    lv_obj_center(debugLogLabel);
+    lv_obj_add_event_cb(debugLogButton, debugLogEventCb, LV_EVENT_CLICKED, nullptr);
+    return true;
+}
+
+constexpr uint32_t BACKLIGHT_PWM_HZ = 5000;
+constexpr uint8_t BACKLIGHT_PWM_BITS = 8;
+constexpr uint8_t BRIGHTNESS_LEVELS[] = {100, 75, 50, 25};
+uint8_t brightnessIndex = 0;
+bool backlightPwmReady = false;
+lv_obj_t *brightnessButton = nullptr;
+lv_obj_t *brightnessLabel = nullptr;
+lv_obj_t *elapsedLabel = nullptr;
+char brightnessText[20] = "LIGHT 100%";
+char elapsedText[24] = "TIME 00:00";
+
+bool recordingClockRunning = false;
+uint32_t recordingClockStartedAt = 0;
+uint32_t recordingElapsedSeconds = 0;
+uint32_t displayedElapsedSeconds = UINT32_MAX;
+
+void updateElapsedLabel(bool force = false)
+{
+    if (elapsedLabel == nullptr) return;
+    if (recordingClockRunning) {
+        recordingElapsedSeconds = (millis() - recordingClockStartedAt) / 1000U;
+    }
+    if (!force && displayedElapsedSeconds == recordingElapsedSeconds) return;
+
+    displayedElapsedSeconds = recordingElapsedSeconds;
+    snprintf(elapsedText, sizeof(elapsedText), "%s %02lu:%02lu",
+             recordingClockRunning ? "REC" : "TIME",
+             static_cast<unsigned long>(recordingElapsedSeconds / 60U),
+             static_cast<unsigned long>(recordingElapsedSeconds % 60U));
+    // Persistent buffer: updating the clock does not allocate a new label string.
+    lv_label_set_text_static(elapsedLabel, elapsedText);
+}
+
+void brightnessEventCb(lv_event_t *event)
+{
+    if (lv_event_get_code(event) != LV_EVENT_CLICKED || !backlightPwmReady) return;
+    const uint8_t nextIndex = (brightnessIndex + 1U) %
+        (sizeof(BRIGHTNESS_LEVELS) / sizeof(BRIGHTNESS_LEVELS[0]));
+    const uint32_t duty = (255U * BRIGHTNESS_LEVELS[nextIndex] + 50U) / 100U;
+    if (!ledcWrite(GFX_BL, duty)) {
+        Serial.println("[DISPLAY] backlight PWM update failed");
+        return;
+    }
+    brightnessIndex = nextIndex;
+    snprintf(brightnessText, sizeof(brightnessText), "LIGHT %u%%",
+             static_cast<unsigned>(BRIGHTNESS_LEVELS[brightnessIndex]));
+    lv_label_set_text_static(brightnessLabel, brightnessText);
+}
+
+
+void applyDaylightColors()
+{
+    // High-contrast main screen for use in bright surroundings.
+    lv_obj_set_style_bg_color(ui_Screen1, lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_bg_opa(ui_Screen1, LV_OPA_COVER, 0);
+
+    lv_obj_t *panels[TPMS_WHEEL_COUNT] = {
+        ui_uiPanelFL, ui_uiPanelFR, ui_uiPanelRL, ui_uiPanelRR
+    };
+    lv_obj_t *names[TPMS_WHEEL_COUNT] = {
+        ui_uiLabelFLName, ui_uiLabelFRName, ui_uiLabelRLName, ui_uiLabelRRName
+    };
+    lv_obj_t *pressures[TPMS_WHEEL_COUNT] = {
+        ui_uiLabelFLPressure, ui_uiLabelFRPressure,
+        ui_uiLabelRLPressure, ui_uiLabelRRPressure
+    };
+    lv_obj_t *temperatures[TPMS_WHEEL_COUNT] = {
+        ui_uiLabelFLTemp, ui_uiLabelFRTemp, ui_uiLabelRLTemp, ui_uiLabelRRTemp
+    };
+    for (uint8_t wheel = 0; wheel < TPMS_WHEEL_COUNT; ++wheel) {
+        lv_obj_set_style_bg_color(panels[wheel], lv_color_hex(0xFFFFFF), 0);
+        lv_obj_set_style_bg_opa(panels[wheel], LV_OPA_COVER, 0);
+        lv_obj_set_style_border_color(panels[wheel], lv_color_hex(0x101010), 0);
+        lv_obj_set_style_border_width(panels[wheel], 2, 0);
+        lv_obj_set_style_shadow_width(panels[wheel], 0, 0);
+        lv_obj_set_style_text_color(names[wheel], lv_color_hex(0x003B70), 0);
+        lv_obj_set_style_text_color(pressures[wheel], lv_color_hex(0x000000), 0);
+        lv_obj_set_style_text_font(pressures[wheel], &lv_font_montserrat_32, 0);
+        lv_obj_set_width(pressures[wheel], 190);
+        lv_obj_set_x(pressures[wheel], 0);
+        lv_obj_set_style_text_color(temperatures[wheel], lv_color_hex(0x101010), 0);
+        lv_obj_set_style_text_font(temperatures[wheel], &lv_font_montserrat_16, 0);
+    }
+    lv_obj_set_style_text_color(ui_uiLabelTitle, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_text_color(ui_uiLabelTime, lv_color_hex(0x101010), 0);
+    lv_obj_set_style_text_color(ui_uiLabelStatus, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_text_font(ui_uiLabelSyncButton, &lv_font_montserrat_16, 0);
+}
+
+bool createRecordingFooter()
+{
+    // Panels end at y=264 on the 480x320 screen; keep all footer controls below them.
+    lv_obj_set_align(ui_uiLabelStatus, LV_ALIGN_TOP_LEFT);
+    lv_obj_set_pos(ui_uiLabelStatus, 10, 270);
+    lv_obj_set_size(ui_uiLabelStatus, 170, 18);
+    lv_label_set_long_mode(ui_uiLabelStatus, LV_LABEL_LONG_MODE_DOTS);
+
+    elapsedLabel = lv_label_create(ui_Screen1);
+    brightnessButton = lv_button_create(ui_Screen1);
+    if (elapsedLabel == nullptr || brightnessButton == nullptr) return false;
+    brightnessLabel = lv_label_create(brightnessButton);
+    if (brightnessLabel == nullptr) return false;
+
+    lv_obj_set_pos(elapsedLabel, 10, 291);
+    lv_obj_set_size(elapsedLabel, 170, 20);
+    lv_obj_set_style_text_font(elapsedLabel, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(elapsedLabel, lv_color_hex(0x000000), 0);
+    updateElapsedLabel(true);
+
+    lv_obj_set_pos(brightnessButton, 190, 274);
+    lv_obj_set_size(brightnessButton, 145, 40);
+    lv_obj_remove_flag(brightnessButton, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_radius(brightnessButton, 10, 0);
+    lv_obj_set_style_bg_color(brightnessButton, lv_color_hex(0xFFE066), 0);
+    lv_obj_set_style_bg_color(brightnessButton, lv_color_hex(0xF2C94C), LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(brightnessButton, 2, 0);
+    lv_obj_set_style_border_color(brightnessButton, lv_color_hex(0x101010), 0);
+    lv_obj_set_style_shadow_width(brightnessButton, 0, 0);
+    lv_obj_set_style_pad_all(brightnessButton, 0, 0);
+    lv_obj_set_style_text_font(brightnessLabel, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(brightnessLabel, lv_color_hex(0x000000), 0);
+    lv_label_set_text_static(brightnessLabel, brightnessText);
+    lv_obj_center(brightnessLabel);
+    lv_obj_add_event_cb(brightnessButton, brightnessEventCb, LV_EVENT_CLICKED, nullptr);
+    if (!backlightPwmReady) {
+        lv_obj_add_state(brightnessButton, LV_STATE_DISABLED);
+        lv_label_set_text_static(brightnessLabel, "LIGHT ERROR");
+    }
+
+    lv_obj_set_align(ui_uiButtonSync, LV_ALIGN_TOP_LEFT);
+    lv_obj_set_pos(ui_uiButtonSync, 355, 274);
+    lv_obj_set_size(ui_uiButtonSync, 120, 40);
+    return true;
+}
+
 void lcdReset()
 {
     // Waveshare LCD RESET:
@@ -126,6 +296,9 @@ void touchReadCb(
 
     int16_t screenY =
         (LCD_PHYS_WIDTH - 1) - rawX;
+
+    // Preserve the existing 4 px upward touch calibration.
+    screenY -= 4;
 
     if (screenX < 0) {
         screenX = 0;
@@ -558,6 +731,18 @@ bool displayBegin()
         HIGH
     );
 
+    // Arduino-ESP32 3.x uses pin-based LEDC APIs. Keep the screen lit if PWM fails.
+    backlightPwmReady = ledcAttach(GFX_BL, BACKLIGHT_PWM_HZ, BACKLIGHT_PWM_BITS);
+    if (backlightPwmReady && !ledcWrite(GFX_BL, 255)) {
+        ledcDetach(GFX_BL);
+        backlightPwmReady = false;
+    }
+    if (!backlightPwmReady) {
+        pinMode(GFX_BL, OUTPUT);
+        digitalWrite(GFX_BL, HIGH);
+        Serial.println("[DISPLAY] backlight PWM unavailable; using full brightness");
+    }
+
     lv_init();
 
     lv_tick_set_cb(
@@ -612,6 +797,9 @@ bool displayBegin()
     );
 
     ui_init();
+    applyDaylightColors();
+
+    if (!createRecordingFooter() || !createDebugLogButton()) return false;
 
     lv_obj_add_event_cb(
         ui_uiButtonSync,
@@ -748,6 +936,7 @@ bool displayBegin()
 
 void displayLoop()
 {
+    updateElapsedLabel();
     lv_timer_handler();
 }
 
@@ -904,6 +1093,30 @@ void displaySetRecordButtonState(
         return;
     }
 
+    // This state changes to Stop only after CSV recording has actually started.
+    // GPS synchronization time is excluded. Keep the final elapsed time after STOP/error.
+    if (state == DisplayRecordButtonState::Stop && !recordingClockRunning) {
+        recordingClockStartedAt = millis();
+        recordingElapsedSeconds = 0;
+        displayedElapsedSeconds = UINT32_MAX;
+        recordingClockRunning = true;
+        updateElapsedLabel(true);
+    } else if (state != DisplayRecordButtonState::Stop && recordingClockRunning) {
+        updateElapsedLabel();
+        recordingClockRunning = false;
+        updateElapsedLabel(true);
+    }
+
+    const bool isRecording = state == DisplayRecordButtonState::Stop;
+    const uint32_t normalColor = isRecording ? 0xB91C1C : 0x004B87;
+    const uint32_t pressedColor = isRecording ? 0x7F1010 : 0x00335C;
+    const uint32_t borderColor = isRecording ? 0x6F0000 : 0x002E54;
+    lv_obj_set_style_bg_color(ui_uiButtonSync, lv_color_hex(normalColor), LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiButtonSync, lv_color_hex(pressedColor), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(ui_uiButtonSync, LV_OPA_COVER, LV_STATE_DEFAULT);
+    lv_obj_set_style_border_color(ui_uiButtonSync, lv_color_hex(borderColor), LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(ui_uiButtonSync, lv_color_hex(0x495360), LV_STATE_DISABLED);
+
     const char *text =
         "START";
 
@@ -953,4 +1166,28 @@ bool displayConsumeRecordButtonRequest()
 
     recordButtonRequested = false;
     return true;
+}
+
+
+bool displayConsumeDebugLogToggleRequest()
+{
+    const bool requested = debugLogToggleRequested;
+    debugLogToggleRequested = false;
+    return requested;
+}
+
+void displaySetDebugLogState(bool active, bool error)
+{
+    if (debugLogButton == nullptr || debugLogLabel == nullptr) return;
+    const int state = error ? 2 : active ? 1 : 0;
+    if (displayedDebugLogState == state) return;
+    displayedDebugLogState = state;
+    const uint32_t background = error ? 0xB91C1C : active ? 0x00643C : 0xFFFFFF;
+    const uint32_t pressed = error ? 0x7F1010 : active ? 0x004426 : 0xDCE2E8;
+    const uint32_t foreground = error || active ? 0xFFFFFF : 0x000000;
+    lv_obj_set_style_bg_color(debugLogButton, lv_color_hex(background), LV_STATE_DEFAULT);
+    lv_obj_set_style_bg_color(debugLogButton, lv_color_hex(pressed), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(debugLogButton, LV_OPA_COVER, LV_STATE_DEFAULT);
+    lv_obj_set_style_text_color(debugLogLabel, lv_color_hex(foreground), 0);
+    lv_label_set_text_static(debugLogLabel, error ? "DEBUG ERR" : active ? "DEBUG ON" : "DEBUG OFF");
 }

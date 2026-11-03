@@ -625,6 +625,11 @@ void raceboxBleStartScan()
         100
     );
 
+    // TPMS uses callback-only mode on this shared scanner. RaceBox keeps
+    // the advertised-device pointer until connectRaceBox(), so retain results
+    // during this finite (8 second) scan. TPMS clears them when it resumes.
+    bleScan->setMaxResults(0xFF);
+
     raceBoxDevice =
         nullptr;
 
@@ -874,3 +879,4 @@ bool raceboxBleConsumeRmcSentence(
 
     return true;
 }
+

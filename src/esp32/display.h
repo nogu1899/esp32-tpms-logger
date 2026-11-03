@@ -35,3 +35,9 @@ void displaySetRecordButtonState(
 
 bool displayConsumeTpmsSettingsSave(TpmsAssignments &assignments);
 bool displayConsumeRecordButtonRequest();
+
+
+
+// Requests are consumed in main loop, keeping SD/NVS writes outside LVGL callbacks.
+bool displayConsumeDebugLogToggleRequest();
+void displaySetDebugLogState(bool active, bool error);

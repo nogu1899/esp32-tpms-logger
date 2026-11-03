@@ -21,19 +21,21 @@ namespace {
 //
 // Bleak/PC側で確認したpayload（company IDを除く）:
 //
-//   byte[1] = pressure raw
-//             0.5 psi / LSB
-//
-//   byte[2] = temperature raw
-//             Fahrenheit
+//   LYTPMS / Wicarlink Type D format (company ID excluded):
+//   byte[1] = low pressure count, 3.144 kPa / LSB
+//   byte[6] = high pressure flag (0 or 1; 1 adds 256 counts)
+//   byte[2] = temperature in Celsius + 55
 //
 //   last 6 bytes = sensor MAC in reverse byte order
 //
 // Example:
 //   bc 4e 54 02 0a 63 00 e9 28 11 11 11 1b 52 5b
 //
-//   pressure raw = 0x4e = 78 -> 39.0 psi -> 2.689 bar
-//   temp raw     = 0x54 = 84 F -> 28.9 C
+//   pressure raw = 0x4e = 78 -> 245.232 kPa -> 2.45232 bar
+//   temp raw     = 0x54 = 84 -> 29 C
+//
+// Reference implementation (Type D):
+// https://github.com/bkbilly/tpms_ble/blob/1998488160e51e7fe054a83fef0c0bf7f96e4eab/custom_components/tpms_ble/tpms_parser/parser.py
 //   sensor MAC   = 5B:52:1B:11:11:11
 // ==================================================
 
@@ -140,7 +142,7 @@ bool sensorSeen[
     TPMS_SENSOR_COUNT
 ] = {};
 
-uint8_t lastPressureRaw[
+uint16_t lastPressureRaw[
     TPMS_SENSOR_COUNT
 ] = {};
 
@@ -320,33 +322,27 @@ bool decodeAdvertisement(
     // Pressure / temperature
     // --------------------------------------------------
 
-    const uint8_t pressureRaw =
-        payload[1];
+    // Wicarlink / LYTPMS Type D uses kPa counts, not half-PSI.
+    // Unknown high-byte encodings are rejected rather than guessed.
+    if (payload[6] > 1) {
+        return false;
+    }
+
+    const uint16_t pressureRaw =
+        static_cast<uint16_t>(payload[1]) +
+        (payload[6] == 1 ? 256U : 0U);
 
     const uint8_t temperatureRaw =
         payload[2];
 
-    const float pressurePsi =
-        static_cast<float>(
-            pressureRaw
-        ) / 2.0f;
-
     const float pressureBar =
-        pressurePsi *
-        0.0689475729f;
+        static_cast<float>(pressureRaw) * 0.03144f;
 
-    const float temperatureF =
-        static_cast<float>(
-            temperatureRaw
-        );
+    const float pressurePsi =
+        pressureBar / 0.0689475729f;
 
     const float temperatureC =
-        (
-            temperatureF -
-            32.0f
-        ) *
-        5.0f /
-        9.0f;
+        static_cast<float>(static_cast<int>(temperatureRaw) - 55);
 
 
     // --------------------------------------------------
@@ -424,8 +420,10 @@ bool decodeAdvertisement(
     reading.temperatureC =
         temperatureC;
 
+    // Keep the public raw field as the original low byte; the full packet
+    // retains byte[6]. Duplicate suppression above uses the full 9-bit count.
     reading.pressureRaw =
-        pressureRaw;
+        payload[1];
 
     reading.temperatureRaw =
         temperatureRaw;
@@ -625,6 +623,10 @@ bool startTpmsScan()
     bleScan->setWindow(
         80
     );
+
+    // Callback-only mode: never retain every advertiser seen during a drive.
+    // Pending active-scan responses can still live until the response timeout.
+    bleScan->setMaxResults(0);
 
     bleScan->clearResults();
 

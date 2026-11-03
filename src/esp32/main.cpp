@@ -1,11 +1,20 @@
 #include <Arduino.h>
 #include <Wire.h>
+#include <esp_system.h>
+#include <esp_heap_caps.h>
+#include <esp_attr.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <lvgl.h>
 
 #include <cstdint>
 #include <ctime>
+#include <cstdarg>
+#include <cstdio>
 
 #include "app_config.h"
 #include "data_logger.h"
+#include "debug_logger.h"
 #include "display.h"
 #include "nmea_parser.h"
 #include "racebox_ble.h"
@@ -14,6 +23,143 @@
 #include "tpms_config.h"
 
 namespace {
+
+enum DiagnosticStage : uint32_t {
+    DiagBoot, DiagDisplay, DiagSettings, DiagRecordButton, DiagRaceBox,
+    DiagTpms, DiagCsv, DiagRtc, DiagIdle, DiagStats, DiagDebugSd
+};
+
+// Survives some resets, not loss of power. This is a breadcrumb, not a backtrace.
+struct ResetBreadcrumb {
+    uint32_t magic;
+    uint32_t stage;
+    uint32_t uptimeMs;
+};
+RTC_NOINIT_ATTR volatile ResetBreadcrumb resetBreadcrumb;
+constexpr uint32_t DIAG_MAGIC = 0x54504D53;
+uint32_t stageStartedAt = 0;
+uint32_t stageMaxMs[11] = {};
+uint32_t lastHealthPrint = 0;
+esp_reset_reason_t bootResetReason = ESP_RST_UNKNOWN;
+uint32_t previousStage = UINT32_MAX;
+uint32_t previousUptimeMs = 0;
+
+void diagnosticStage(DiagnosticStage stage)
+{
+    const uint32_t now = millis();
+    if (resetBreadcrumb.magic == DIAG_MAGIC && resetBreadcrumb.stage < 11) {
+        const uint32_t elapsed = now - stageStartedAt;
+        if (elapsed > stageMaxMs[resetBreadcrumb.stage]) {
+            stageMaxMs[resetBreadcrumb.stage] = elapsed;
+        }
+    }
+    resetBreadcrumb.stage = stage;
+    resetBreadcrumb.uptimeMs = now;
+    stageStartedAt = now;
+}
+
+
+void diagnosticPrintf(const char *format, ...) __attribute__((format(printf, 1, 2)));
+
+void diagnosticPrintf(const char *format, ...)
+{
+    // Main-loop only. This is deliberately not an ESP-IDF/panic/ISR logging hook.
+    char message[640];
+    va_list args;
+    va_start(args, format);
+    const int n = vsnprintf(message, sizeof(message), format, args);
+    va_end(args);
+    if (n < 0) return;
+    if (static_cast<size_t>(n) >= sizeof(message)) {
+        Serial.println("[DIAG] log line truncated");
+    }
+    Serial.print(message);
+    const DiagnosticStage previous = static_cast<DiagnosticStage>(resetBreadcrumb.stage);
+    diagnosticStage(DiagDebugSd);
+    debugLoggerWrite(message);
+    diagnosticStage(previous);
+}
+
+void logTpmsAssignments()
+{
+    const auto &assignments = tpmsConfigGetAssignments();
+    static const char *const wheels[] = {"FL", "FR", "RL", "RR"};
+    for (uint8_t wheel=0; wheel<TPMS_WHEEL_COUNT; ++wheel) {
+        const uint8_t sensor = assignments.sensorForWheel[wheel];
+        diagnosticPrintf("[ASSIGN] wheel=%s sensor=%s\n", wheels[wheel],
+                         sensor<TPMS_SENSOR_COUNT ? TPMS_SENSOR_IDS[sensor] : "OFF");
+    }
+}
+
+const char *resetReasonText(esp_reset_reason_t reason)
+{
+    switch (reason) {
+        case ESP_RST_POWERON: return "POWERON";
+        case ESP_RST_SW: return "SOFTWARE";
+        case ESP_RST_PANIC: return "PANIC";
+        case ESP_RST_INT_WDT: return "INT_WDT";
+        case ESP_RST_TASK_WDT: return "TASK_WDT";
+        case ESP_RST_WDT: return "OTHER_WDT";
+        case ESP_RST_BROWNOUT: return "BROWNOUT";
+        case ESP_RST_EXT: return "EXTERNAL";
+        case ESP_RST_USB: return "USB";
+        case ESP_RST_JTAG: return "JTAG";
+        case ESP_RST_DEEPSLEEP: return "DEEPSLEEP";
+        case ESP_RST_EFUSE: return "EFUSE";
+        case ESP_RST_PWR_GLITCH: return "POWER_GLITCH";
+        case ESP_RST_CPU_LOCKUP: return "CPU_LOCKUP";
+        default: return "OTHER";
+    }
+}
+
+void diagnosticBoot()
+{
+    const esp_reset_reason_t reason = esp_reset_reason();
+    bootResetReason = reason;
+    Serial.printf("[DIAG BOOT] reset=%d (%s)\n",
+                  static_cast<int>(reason), resetReasonText(reason));
+    if (resetBreadcrumb.magic == DIAG_MAGIC) {
+        previousStage = resetBreadcrumb.stage;
+        previousUptimeMs = resetBreadcrumb.uptimeMs;
+        Serial.printf("[DIAG PREVIOUS] stage=%lu entered_at_ms=%lu (retained hint only)\n",
+                      static_cast<unsigned long>(resetBreadcrumb.stage),
+                      static_cast<unsigned long>(resetBreadcrumb.uptimeMs));
+    }
+    resetBreadcrumb.magic = DIAG_MAGIC;
+    resetBreadcrumb.stage = DiagBoot;
+    resetBreadcrumb.uptimeMs = millis();
+    stageStartedAt = millis();
+}
+
+void diagnosticHealth()
+{
+    if (millis() - lastHealthPrint < 5000) return;
+    lastHealthPrint = millis();
+    lv_mem_monitor_t lv{};
+    lv_mem_monitor(&lv);
+    constexpr uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    diagnosticPrintf(
+        "[DIAG] reset=%d prev_stage=%lu prev_ms=%lu up_ms=%lu rec=%d heap=%u min=%u largest=%u "
+        "lv_free=%u lv_big=%u lv_frag=%u loop_stack_min=%u "
+        "display_max_ms=%lu ble_max_ms=%lu tpms_max_ms=%lu csv_max_ms=%lu rtc_max_ms=%lu debug_sd_max_ms=%lu\n",
+        static_cast<int>(bootResetReason),
+        static_cast<unsigned long>(previousStage),
+        static_cast<unsigned long>(previousUptimeMs),
+        static_cast<unsigned long>(millis()), dataLoggerIsRecording(),
+        static_cast<unsigned>(heap_caps_get_free_size(caps)),
+        static_cast<unsigned>(heap_caps_get_minimum_free_size(caps)),
+        static_cast<unsigned>(heap_caps_get_largest_free_block(caps)),
+        static_cast<unsigned>(lv.free_size),
+        static_cast<unsigned>(lv.free_biggest_size),
+        static_cast<unsigned>(lv.frag_pct),
+        static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
+        static_cast<unsigned long>(stageMaxMs[DiagDisplay]),
+        static_cast<unsigned long>(stageMaxMs[DiagRaceBox]),
+        static_cast<unsigned long>(stageMaxMs[DiagTpms]),
+        static_cast<unsigned long>(stageMaxMs[DiagCsv]),
+        static_cast<unsigned long>(stageMaxMs[DiagRtc]),
+        static_cast<unsigned long>(stageMaxMs[DiagDebugSd]));
+}
 
 bool rtcReady = false;
 uint32_t lastRtcUpdate = 0;
@@ -127,6 +273,7 @@ void abortRecordingStart(
     const char *status,
     bool disconnectRaceBox = true)
 {
+    diagnosticPrintf("[LOGGER] START aborted: %s\n", status);
     if (disconnectRaceBox) {
         raceboxBleDisconnect();
     }
@@ -182,7 +329,7 @@ void startRecordingSequence()
     // dataLoggerBegin() is idempotent and retries if the card was inserted
     // after boot.
     if (!dataLoggerBegin()) {
-        Serial.printf(
+        diagnosticPrintf(
             "[LOGGER] start rejected: %s\n",
             dataLoggerLastError()
         );
@@ -193,6 +340,7 @@ void startRecordingSequence()
         return;
     }
 
+    diagnosticPrintf("[LOGGER] START requested\n");
     recordingWorkflow =
         RecordingWorkflowState::SyncingGps;
 
@@ -217,6 +365,8 @@ void startRecordingSequence()
 void stopRecording()
 {
     dataLoggerStop();
+    diagnosticPrintf("[LOGGER] STOP saved: %s\n", dataLoggerCurrentPath());
+    debugLoggerFlush();
 
     recordingWorkflow =
         RecordingWorkflowState::Idle;
@@ -267,6 +417,8 @@ void updateRaceBoxStatus()
 
     lastRaceBoxState =
         currentState;
+
+    diagnosticPrintf("[RACEBOX] state=%s\n", raceboxBleStateText(currentState));
 
     // RaceBox is only user-visible while START is performing GPS sync.
     // After successful sync we intentionally disconnect it so RaceChrono
@@ -360,6 +512,11 @@ void processRaceBoxRmc()
     }
 
     updateRtcDisplay();
+    diagnosticPrintf("[TIME_SYNC] UTC=%04d-%02d-%02d %02d:%02d:%02d.%03u anchor_ms=%lu\n",
+                     rmc.utc.tm_year+1900, rmc.utc.tm_mon+1, rmc.utc.tm_mday,
+                     rmc.utc.tm_hour, rmc.utc.tm_min, rmc.utc.tm_sec,
+                     static_cast<unsigned>(rmc.millisecond),
+                     static_cast<unsigned long>(syncMonotonicMs));
 
     // Release RaceBox immediately. RaceChrono can take it from here.
     if (!raceboxBleDisconnect()) {
@@ -379,7 +536,7 @@ void processRaceBoxRmc()
             syncMonotonicMs,
             jst)) {
 
-        Serial.printf(
+        diagnosticPrintf(
             "[LOGGER] start failed: %s\n",
             dataLoggerLastError()
         );
@@ -402,7 +559,7 @@ void processRaceBoxRmc()
         "Recording"
     );
 
-    Serial.printf(
+    diagnosticPrintf(
         "[LOGGER] START complete: %s\n",
         dataLoggerCurrentPath()
     );
@@ -415,33 +572,20 @@ void processRaceBoxRmc()
 void printTpmsReading(
     const TpmsReading &reading)
 {
-    Serial.printf(
-        "[TPMS] ID=%s MAC=%s P=%.3f bar (%.1f psi) T=%.1f C RSSI=%d raw=",
-        reading.sensorId,
-        reading.mac,
-        reading.pressureBar,
-        reading.pressurePsi,
-        reading.temperatureC,
-        reading.rssi
-    );
-
-    for (uint8_t i = 0;
-         i < reading.payloadLength;
-         ++i) {
-
-        Serial.printf(
-            "%02X",
-            reading.payload[i]
-        );
-
-        if (i + 1 <
-            reading.payloadLength) {
-
-            Serial.print(' ');
-        }
+    char raw[sizeof(reading.payload) * 3 + 1];
+    size_t used = 0;
+    for (uint8_t i=0; i<reading.payloadLength && i<sizeof(reading.payload); ++i) {
+        const int n = snprintf(raw+used, sizeof(raw)-used, "%s%02X",
+                               i ? " " : "", reading.payload[i]);
+        if (n < 0 || static_cast<size_t>(n) >= sizeof(raw)-used) break;
+        used += static_cast<size_t>(n);
     }
-
-    Serial.println();
+    raw[used] = '\0';
+    diagnosticPrintf(
+        "[TPMS] ID=%s MAC=%s P=%.4f bar (%.1f psi) T=%.1f C RSSI=%d received_ms=%lu raw=%s\n",
+        reading.sensorId, reading.mac, reading.pressureBar, reading.pressurePsi,
+        reading.temperatureC, reading.rssi,
+        static_cast<unsigned long>(reading.receivedAtMs), raw);
 }
 
 void processTpmsReadings()
@@ -511,7 +655,7 @@ void printTpmsDebugStats()
         stats
     );
 
-    Serial.printf(
+    diagnosticPrintf(
         "[TPMS DBG] scan=%s adv=%lu mfg=%lu ac=%lu known=%lu lastRSSI=%d age=%lums\n",
         stats.scanning ? "ON" : "OFF",
         static_cast<unsigned long>(
@@ -551,6 +695,8 @@ void setup()
     Serial.println(
         "[BOOT] ESP32 TPMS logger started"
     );
+
+    diagnosticBoot();
 
     Wire.begin(
         I2C_SDA,
@@ -606,11 +752,18 @@ void setup()
     // ==================================================
 
     if (!dataLoggerBegin()) {
-        Serial.printf(
+        diagnosticPrintf(
             "[LOGGER] boot storage check: %s\n",
             dataLoggerLastError()
         );
     }
+
+    diagnosticStage(DiagDebugSd);
+    debugLoggerBegin(static_cast<int>(bootResetReason), resetReasonText(bootResetReason),
+                     previousStage, previousUptimeMs);
+    displaySetDebugLogState(debugLoggerIsActive(), debugLoggerHasError());
+    logTpmsAssignments();
+    diagnosticStage(DiagBoot);
 
     // ==================================================
     // RaceBox BLE
@@ -638,6 +791,7 @@ void setup()
         raceboxBleGetState();
 
     setIdleUi();
+    diagnosticPrintf("[BOOT] setup complete\n");
 }
 
 // ==================================================
@@ -650,7 +804,23 @@ void loop()
     // LVGL
     // ==================================================
 
+    diagnosticStage(DiagDisplay);
     displayLoop();
+    diagnosticStage(DiagSettings);
+
+    if (displayConsumeDebugLogToggleRequest()) {
+        diagnosticStage(DiagDebugSd);
+        debugLoggerSetEnabled(!debugLoggerIsEnabled());
+        diagnosticStage(DiagSettings);
+        diagnosticPrintf("[DEBUG SD] state=%s path=%s error=%s\n",
+                         debugLoggerHasError() ? "ERROR" : debugLoggerIsActive() ? "ON" : "OFF",
+                         debugLoggerCurrentPath(), debugLoggerLastError());
+        if (debugLoggerIsActive()) {
+            logTpmsAssignments();
+            diagnosticPrintf("[LOGGER] SNAPSHOT rec=%d csv=%s\n",
+                             dataLoggerIsRecording(), dataLoggerCurrentPath());
+        }
+    }
 
     // ==================================================
     // TPMS assignment save
@@ -668,6 +838,7 @@ void loop()
                 tpmsConfigGetAssignments()
             );
 
+            logTpmsAssignments();
             showStatusTemporarily(
                 "TPMS Settings Saved"
             );
@@ -684,12 +855,14 @@ void loop()
     // START / STOP button
     // ==================================================
 
+    diagnosticStage(DiagRecordButton);
     handleRecordButton();
 
     // ==================================================
     // RaceBox
     // ==================================================
 
+    diagnosticStage(DiagRaceBox);
     raceboxBleLoop();
 
     updateRaceBoxStatus();
@@ -700,6 +873,7 @@ void loop()
     // TPMS
     // ==================================================
 
+    diagnosticStage(DiagTpms);
     tpmsBleLoop();
 
     processTpmsReadings();
@@ -710,10 +884,14 @@ void loop()
     // CSV writer
     // ==================================================
 
+    diagnosticStage(DiagCsv);
     if (!dataLoggerLoop() &&
         recordingWorkflow ==
             RecordingWorkflowState::Recording) {
 
+        diagnosticPrintf("[LOGGER] CSV ERROR: %s path=%s\n",
+                         dataLoggerLastError(), dataLoggerCurrentPath());
+        debugLoggerFlush();
         recordingWorkflow =
             RecordingWorkflowState::Idle;
 
@@ -728,6 +906,7 @@ void loop()
     // RTC display
     // ==================================================
 
+    diagnosticStage(DiagRtc);
     if (rtcReady &&
         millis() - lastRtcUpdate >= 1000) {
 
@@ -739,5 +918,12 @@ void loop()
 
     updateTemporaryStatus();
 
+    diagnosticStage(DiagStats);
+    diagnosticHealth();
+    diagnosticStage(DiagDebugSd);
+    debugLoggerLoop();
+    diagnosticStage(DiagStats);
+    displaySetDebugLogState(debugLoggerIsActive(), debugLoggerHasError());
+    diagnosticStage(DiagIdle);
     delay(5);
 }

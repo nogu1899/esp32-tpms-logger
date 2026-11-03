@@ -283,14 +283,18 @@ void resetWheelSamples()
 
 bool writeHeader()
 {
-    logFile.println(
+    static constexpr char header[] =
         "timestamp,elapsed_time,"
         "FL_pressure,FL_temperature,FL_rssi,FL_age_ms,"
         "FR_pressure,FR_temperature,FR_rssi,FR_age_ms,"
         "RL_pressure,RL_temperature,RL_rssi,RL_age_ms,"
-        "RR_pressure,RR_temperature,RR_rssi,RR_age_ms"
-    );
+        "RR_pressure,RR_temperature,RR_rssi,RR_age_ms\r\n";
 
+    if (logFile.write(reinterpret_cast<const uint8_t *>(header), sizeof(header) - 1)
+        != sizeof(header) - 1) {
+        setError("CSV header short write");
+        return false;
+    }
     logFile.flush();
 
     if (logFile.getWriteError()) {
@@ -324,57 +328,41 @@ bool writeSample(
     const int64_t unixFractionMs =
         unixMs % 1000LL;
 
-    logFile.printf(
-        "%lld.%03lld,%.3f",
-        static_cast<long long>(
-            unixSeconds
-        ),
-        static_cast<long long>(
-            unixFractionMs
-        ),
-        static_cast<double>(elapsedMs) /
-            1000.0
-    );
-
-    for (uint8_t wheel = 0;
-         wheel < TPMS_WHEEL_COUNT;
-         ++wheel) {
-
-        const WheelSample &sample =
-            wheelSamples[wheel];
-
-        if (!sample.valid) {
-            // Four empty fields for this wheel.
-            logFile.print(
-                ",,,,"
-            );
-            continue;
-        }
-
-        const uint32_t ageMs =
-            now - sample.receivedAtMs;
-
-        logFile.printf(
-            ",%.4f,%.1f,%d,%lu",
-            static_cast<double>(
-                sample.pressureBar
-            ),
-            static_cast<double>(
-                sample.temperatureC
-            ),
-            sample.rssi,
-            static_cast<unsigned long>(
-                ageMs
-            )
-        );
+    // One bounded row, one checked write. File::write() can return short
+    // without setting Print::getWriteError().
+    char row[512];
+    int used = snprintf(row, sizeof(row), "%lld.%03lld,%.3f",
+                        static_cast<long long>(unixSeconds),
+                        static_cast<long long>(unixFractionMs),
+                        static_cast<double>(elapsedMs) / 1000.0);
+    if (used < 0 || static_cast<size_t>(used) >= sizeof(row)) {
+        setError("CSV row overflow");
+        return false;
     }
-
-    logFile.println();
-
-    if (logFile.getWriteError()) {
-        setError(
-            "CSV write failed"
-        );
+    for (uint8_t wheel = 0; wheel < TPMS_WHEEL_COUNT; ++wheel) {
+        const WheelSample &sample = wheelSamples[wheel];
+        const size_t remaining = sizeof(row) - static_cast<size_t>(used);
+        const int count = sample.valid
+            ? snprintf(row + used, remaining, ",%.4f,%.1f,%d,%lu",
+                       static_cast<double>(sample.pressureBar),
+                       static_cast<double>(sample.temperatureC), sample.rssi,
+                       static_cast<unsigned long>(now - sample.receivedAtMs))
+            : snprintf(row + used, remaining, ",,,,");
+        if (count < 0 || static_cast<size_t>(count) >= remaining) {
+            setError("CSV row overflow");
+            return false;
+        }
+        used += count;
+    }
+    if (static_cast<size_t>(used) + 2 > sizeof(row)) {
+        setError("CSV row overflow");
+        return false;
+    }
+    row[used++] = '\r';
+    row[used++] = '\n';
+    if (logFile.write(reinterpret_cast<const uint8_t *>(row),
+                      static_cast<size_t>(used)) != static_cast<size_t>(used)) {
+        setError("CSV short write");
         return false;
     }
 
@@ -563,8 +551,8 @@ bool dataLoggerLoop()
 
         // If the main loop was stalled for a long time, do not emit a burst
         // of old rows. Resume from the current time instead.
-        if (now - nextSampleAtMs >
-            LOG_SAMPLE_INTERVAL_MS * 4U) {
+        if (static_cast<int32_t>(now - nextSampleAtMs) >
+            static_cast<int32_t>(LOG_SAMPLE_INTERVAL_MS * 4U)) {
 
             nextSampleAtMs =
                 now + LOG_SAMPLE_INTERVAL_MS;
@@ -598,3 +586,4 @@ const char *dataLoggerLastError()
 {
     return lastError;
 }
+
